@@ -4,6 +4,34 @@ This repository creates **one empty folder** in your Azure Databricks workspace 
 
 Use it as a small connectivity test. It does not create a cluster or run any code.
 
+## What the Terraform code means
+
+Terraform files are instructions describing what Terraform should look up and
+what it should create or manage. You do not need to know Terraform to run this
+project, but the main file uses two important building blocks:
+
+- **`data` means “look up something that already exists.”** In this project,
+  Terraform looks up the Databricks user who signed in. It does not create a
+  user, and `data` here does not mean a data file or dataset.
+- **`resource` means “create and manage something.”** Here, Terraform creates
+  one empty folder in the signed-in user's Databricks home. Terraform remembers
+  the folder so it can report changes or remove it later.
+
+This is the code in `main.tf`:
+
+```hcl
+data "databricks_current_user" "me" {}
+
+resource "databricks_directory" "tf_smoke_test" {
+  path = "${data.databricks_current_user.me.home}/${var.directory_name}"
+}
+```
+
+In plain language, the first block finds your Databricks home folder. The second
+block builds a path from that home folder and the chosen folder name, then asks
+Terraform to create and manage the empty folder there. The folder name defaults
+to `terraform-local-test`; you can change it as described below.
+
 ## Before you start
 
 You need:
@@ -17,22 +45,16 @@ Ask your workspace administrator for the **workspace URL**. Use the workspace UR
 
 ## 1. Install the tools
 
-### macOS
-
-```shell
-brew tap hashicorp/tap
-brew install hashicorp/tap/terraform
-brew tap databricks/tap
-brew install databricks
-```
-
 ### Windows PowerShell
 
 ```powershell
 winget install --id Hashicorp.Terraform -e
 ```
 
-Install the Databricks CLI from the [official Databricks guide](https://docs.databricks.com/en/dev-tools/cli/install.html).
+Install the Databricks CLI using the [official Windows installation instructions](https://docs.databricks.com/en/dev-tools/cli/install.html).
+
+If Terraform or the Databricks CLI is not found after installation, close and reopen
+PowerShell or VS Code so the terminal can load the updated `PATH`.
 
 ### Check both tools
 
@@ -50,6 +72,9 @@ git clone https://github.com/HuyD0/sample-dbx-tf.git
 cd sample-dbx-tf
 ```
 
+On Windows, run the commands above in PowerShell. You can also open the cloned
+folder in VS Code and use its integrated PowerShell terminal.
+
 ## 3. Sign in
 
 Replace `<workspace-url>` below with your full workspace URL.
@@ -60,21 +85,19 @@ databricks auth login --host https://<workspace-url>
 
 Complete sign-in in the browser.
 
-### macOS/Linux
-
-```shell
-export DATABRICKS_HOST="https://<workspace-url>"
-```
-
 ### Windows PowerShell
 
 ```powershell
 $env:DATABRICKS_HOST="https://<workspace-url>"
 ```
 
+This environment variable is only set in the current PowerShell session. Repeat
+the command in a new terminal before running Terraform.
+
 ## 4. Run Terraform
 
-Run these commands **from the repository folder**:
+Run these commands **from the repository folder**. In PowerShell, confirm that
+the folder name in the prompt is `sample-dbx-tf` before continuing.
 
 ```shell
 terraform init
@@ -87,6 +110,47 @@ For `terraform apply`, type `yes` when prompted.
 A folder named `terraform-local-test` will be created under your Databricks user home directory.
 
 You can find it in the Databricks workspace UI under your user home folder.
+
+After the command succeeds, the folder path is also printed by the
+`created_directory_path` output.
+
+## Test examples
+
+### Check the Terraform files without changing Databricks
+
+From the repository folder in PowerShell, run:
+
+```powershell
+terraform fmt -check
+terraform init -backend=false
+terraform validate
+```
+
+These commands check formatting and configuration. They do not create or change
+the Databricks folder. `terraform init` downloads the required provider, and
+`terraform validate` checks that the configuration is valid.
+
+### Test against a Databricks workspace
+
+This smoke test makes a real change: it creates the folder in the signed-in
+user's workspace. First, complete the sign-in and set `DATABRICKS_HOST` as
+described above. Then run:
+
+```powershell
+terraform plan
+terraform apply
+terraform output -raw created_directory_path
+```
+
+Review the plan before applying. The output command prints the folder's full
+workspace path. When finished testing, remove the folder:
+
+```powershell
+terraform destroy
+```
+
+Type `yes` to confirm. Do not run `terraform destroy` if you want to keep the
+folder.
 
 ## 5. Clean up
 
@@ -101,12 +165,6 @@ Do not delete or edit `terraform.tfstate` while Terraform is still managing the 
 ## Change the folder name
 
 The default is optional. To change it:
-
-### macOS/Linux
-
-```shell
-cp terraform.tfvars.example terraform.tfvars
-```
 
 ### Windows PowerShell
 
@@ -126,13 +184,26 @@ Use one folder name with no `/` or `\` characters.
 
 | File | What it does |
 | --- | --- |
-| `main.tf` | Finds your Databricks home and creates the folder |
-| `provider.tf` | Connects Terraform to Databricks using `DATABRICKS_HOST` and CLI sign-in |
-| `variables.tf` | Defines the folder-name setting and its default |
-| `outputs.tf` | Prints the created folder's full workspace path |
-| `terraform.tfvars.example` | Example folder-name override |
-| `versions.tf` | Defines required Terraform and provider versions |
-| `.gitignore` | Keeps local state and credentials out of Git |
+| `main.tf` | Reads the authenticated user's Databricks home directory and declares the empty folder to manage |
+| `provider.tf` | Configures the Databricks Terraform provider using `DATABRICKS_HOST` and local Databricks CLI OAuth credentials |
+| `variables.tf` | Defines `directory_name`, its default of `terraform-local-test`, and validation rules |
+| `outputs.tf` | Returns the full workspace path of the created folder |
+| `terraform.tfvars.example` | Shows how to override the folder name locally |
+| `versions.tf` | Requires Terraform 1.5 or newer and pins the Databricks provider to the compatible `~> 1.59` line |
+| `.gitignore` | Prevents Terraform state, the `.terraform` directory, and local variable files from being committed |
+| `README.md` | Provides setup, usage, customization, cleanup, and troubleshooting instructions |
+
+Terraform also creates local files and directories when commands are run:
+
+| Local item | What it does |
+| --- | --- |
+| `.terraform/` | Contains downloaded providers and Terraform initialization data |
+| `.terraform.lock.hcl` | Records the exact provider versions selected during initialization |
+| `terraform.tfstate` | Tracks the folder Terraform manages, including its workspace path |
+| `terraform.tfvars` | Optional local folder-name override created from `terraform.tfvars.example` |
+
+Do not commit `terraform.tfstate`, `terraform.tfvars`, or `.terraform/`. The
+current `.gitignore` already excludes these local files.
 
 ## Troubleshooting
 
