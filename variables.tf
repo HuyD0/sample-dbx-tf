@@ -1,5 +1,5 @@
 variable "directory_name" {
-  description = "Name of the empty smoke-test directory to create under the authenticated user's Databricks home."
+  description = "Name of the empty smoke-test directory to create at the Databricks workspace root."
   type        = string
   default     = "terraform-local-test"
 

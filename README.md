@@ -8,28 +8,24 @@ Use it as a small connectivity test. It does not create a cluster or run any cod
 
 Terraform files are instructions describing what Terraform should look up and
 what it should create or manage. You do not need to know Terraform to run this
-project, but the main file uses two important building blocks:
+project. The main file declares one important building block:
 
-- **`data` means “look up something that already exists.”** In this project,
-  Terraform looks up the Databricks user who signed in. It does not create a
-  user, and `data` here does not mean a data file or dataset.
 - **`resource` means “create and manage something.”** Here, Terraform creates
-  one empty folder in the signed-in user's Databricks home. Terraform remembers
-  the folder so it can report changes or remove it later.
+  one empty folder at the root of the Databricks workspace (not on your
+  computer). Terraform remembers the folder so it can report changes or remove
+  it later.
 
 This is the code in `main.tf`:
 
 ```hcl
-data "databricks_current_user" "me" {}
-
 resource "databricks_directory" "tf_smoke_test" {
-  path = "${data.databricks_current_user.me.home}/${var.directory_name}"
+  path = "/${var.directory_name}"
 }
 ```
 
-In plain language, the first block finds your Databricks home folder. The second
-block builds a path from that home folder and the chosen folder name, then asks
-Terraform to create and manage the empty folder there. The folder name defaults
+In plain language, this tells Terraform to create and manage an empty folder
+directly under the Databricks workspace root. The `/` at the start means the
+workspace root; it is not a folder on your computer. The folder name defaults
 to `terraform-local-test`; you can change it as described below.
 
 ## Before you start
@@ -107,50 +103,52 @@ terraform apply
 
 For `terraform apply`, type `yes` when prompted.
 
-A folder named `terraform-local-test` will be created under your Databricks user home directory.
+A folder named `terraform-local-test` will be created at the root of your Databricks workspace.
 
-You can find it in the Databricks workspace UI under your user home folder.
+You can find it in the Databricks workspace UI at the top level, alongside folders such as `Users` and `Shared`.
 
 After the command succeeds, the folder path is also printed by the
 `created_directory_path` output.
 
 ## Test examples
 
+The runnable test scripts are in the [`tests/`](./tests/) folder.
+
 ### Check the Terraform files without changing Databricks
 
 From the repository folder in PowerShell, run:
 
 ```powershell
-terraform fmt -check
-terraform init -backend=false
-terraform validate
+.\tests\check-config.ps1
 ```
 
-These commands check formatting and configuration. They do not create or change
-the Databricks folder. `terraform init` downloads the required provider, and
-`terraform validate` checks that the configuration is valid.
+This script checks formatting, initializes Terraform without a remote backend,
+and validates the configuration. It does not create or change anything in
+Databricks. It does download the required Terraform provider.
+
+`terraform fmt` is Terraform's formatter: it standardizes whitespace and
+indentation in `.tf` files without changing their behavior. The script runs it
+with `-check`, so it reports formatting issues without editing files, and
+`-recursive`, so it also checks subfolders.
 
 ### Test against a Databricks workspace
 
-This smoke test makes a real change: it creates the folder in the signed-in
-user's workspace. First, complete the sign-in and set `DATABRICKS_HOST` as
-described above. Then run:
+This test creates a uniquely named temporary folder at the workspace root,
+checks the path returned by Terraform, and then tries to remove the folder. It
+uses a separate temporary Terraform state so it does not change the state for
+your regular project run.
+
+First, complete the sign-in and set `DATABRICKS_HOST` as described above. Then
+run:
 
 ```powershell
-terraform plan
-terraform apply
-terraform output -raw created_directory_path
+.\tests\smoke-test.ps1
 ```
 
-Review the plan before applying. The output command prints the folder's full
-workspace path. When finished testing, remove the folder:
-
-```powershell
-terraform destroy
-```
-
-Type `yes` to confirm. Do not run `terraform destroy` if you want to keep the
-folder.
+Review the plan and type `YES` when prompted to allow the test to create the
+folder. The script automatically runs `terraform destroy` afterward. If
+automatic cleanup fails, it keeps the temporary Terraform files and prints
+their location so you can run `terraform destroy` manually.
 
 ## 5. Clean up
 
@@ -184,13 +182,15 @@ Use one folder name with no `/` or `\` characters.
 
 | File | What it does |
 | --- | --- |
-| `main.tf` | Reads the authenticated user's Databricks home directory and declares the empty folder to manage |
+| `main.tf` | Declares the empty folder to manage at the Databricks workspace root |
 | `provider.tf` | Configures the Databricks Terraform provider using `DATABRICKS_HOST` and local Databricks CLI OAuth credentials |
 | `variables.tf` | Defines `directory_name`, its default of `terraform-local-test`, and validation rules |
 | `outputs.tf` | Returns the full workspace path of the created folder |
 | `terraform.tfvars.example` | Shows how to override the folder name locally |
 | `versions.tf` | Requires Terraform 1.5 or newer and pins the Databricks provider to the compatible `~> 1.59` line |
 | `.gitignore` | Prevents Terraform state, the `.terraform` directory, and local variable files from being committed |
+| `tests/check-config.ps1` | Runs local formatting and configuration checks without changing Databricks |
+| `tests/smoke-test.ps1` | Creates a temporary Databricks folder, verifies its path, and attempts to clean it up |
 | `README.md` | Provides setup, usage, customization, cleanup, and troubleshooting instructions |
 
 Terraform also creates local files and directories when commands are run:

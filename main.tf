@@ -1,7 +1,4 @@
-# Look up the authenticated user's workspace home directory.
-data "databricks_current_user" "me" {}
-
-# Create a small, empty directory as a non-compute connectivity smoke test.
+# Create a small, empty directory at the root of the Databricks workspace.
 resource "databricks_directory" "tf_smoke_test" {
-  path = "${data.databricks_current_user.me.home}/${var.directory_name}"
+  path = "/${var.directory_name}"
 }
