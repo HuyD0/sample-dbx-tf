@@ -1,0 +1,3 @@
+# Optional local overrides. Copy this file to terraform.tfvars and edit values.
+# terraform.tfvars is ignored by Git so local settings are not committed.
+directory_name = "terraform-local-test"

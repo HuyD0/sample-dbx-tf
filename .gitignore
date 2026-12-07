@@ -1,6 +1,11 @@
+# Terraform working directory and state
 .terraform/
 *.tfstate
 *.tfstate.*
 crash.log
 crash.*.log
-.terraform.lock.hcl
+
+# Local variable values may contain environment-specific settings.
+*.tfvars
+*.tfvars.json
+!terraform.tfvars.example

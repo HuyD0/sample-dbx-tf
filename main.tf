@@ -1,23 +1,7 @@
-terraform {
-  required_providers {
-    databricks = {
-      source  = "databricks/databricks"
-      version = "~> 1.59"
-    }
-  }
-}
-
-# Uses DATABRICKS_HOST and your local Databricks CLI OAuth session.
-provider "databricks" {}
-
+# Look up the authenticated user's workspace home directory.
 data "databricks_current_user" "me" {}
 
-# A lightweight, non-compute smoke test in your own workspace home directory.
+# Create a small, empty directory as a non-compute connectivity smoke test.
 resource "databricks_directory" "tf_smoke_test" {
-  path = "${data.databricks_current_user.me.home}/terraform-local-test"
-}
-
-output "created_directory_path" {
-  description = "Workspace directory managed by this Terraform example."
-  value       = databricks_directory.tf_smoke_test.path
+  path = "${data.databricks_current_user.me.home}/${var.directory_name}"
 }
