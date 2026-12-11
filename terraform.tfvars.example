@@ -1,3 +1,9 @@
 # Optional local overrides. Copy this file to terraform.tfvars and edit values.
 # terraform.tfvars is ignored by Git so local settings are not committed.
-directory_name = "terraform-local-test"
+
+# Name of the Databricks CLI profile you signed in with in README step 3.
+# databricks_profile = "sample-dbx-tf"
+
+# Folder name at the workspace root. Leave commented out to use
+# terraform-local-test-<your user name>.
+# directory_name = "my-terraform-test"

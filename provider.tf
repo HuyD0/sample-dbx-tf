@@ -1,3 +1,6 @@
-# The provider reads DATABRICKS_HOST and uses the local Databricks CLI OAuth
-# credentials. See README.md for login and setup instructions.
-provider "databricks" {}
+# The provider signs in with the Databricks CLI profile named by
+# var.databricks_profile. Create that profile with 'databricks auth login'
+# (see README.md step 3).
+provider "databricks" {
+  profile = var.databricks_profile
+}
