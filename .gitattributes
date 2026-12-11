@@ -1,0 +1,7 @@
+# Keep line endings the same on Windows and macOS checkouts.
+* text=auto
+*.tf text eol=lf
+*.tfvars text eol=lf
+*.hcl text eol=lf
+*.md text eol=lf
+*.yml text eol=lf

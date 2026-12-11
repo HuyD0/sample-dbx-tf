@@ -2,8 +2,21 @@
 .terraform/
 *.tfstate
 *.tfstate.*
+.terraform.tfstate.lock.info
 crash.log
 crash.*.log
+
+# Saved plans from 'terraform plan -out=tfplan'
+tfplan
+*.tfplan
+
+# Local overrides and CLI settings
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraformrc
+terraform.rc
 
 # Local variable values may contain environment-specific settings.
 *.tfvars
