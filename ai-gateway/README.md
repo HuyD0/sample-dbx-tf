@@ -42,6 +42,8 @@ GitHub Actions does not deploy this folder: it never sees that file.
 - **Destroying it deletes the traces, the spend counters and the list of phones.** Phones register again by
   themselves, and one you had turned off can too. The address stays the same. The experiment IDs are new, and
   the gateway is given them by the same `up`.
+- **Which model answers.** `models.auto.tfvars` says, for all features or for one. It is committed.
+  See [changing a model](../docs/MAINTAINING.md#changing-a-model).
 - **Which apps may call.** `apps` lists them with their Apple identity, and `limits` holds the spending limits.
   With no apps listed, the service answers none.
 - **Phones and spend counters.** The service finds them through `SPEND_STORAGE_ACCOUNT` and `SPEND_TABLE`. It signs

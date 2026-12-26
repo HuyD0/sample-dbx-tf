@@ -27,7 +27,7 @@ locals {
     ANTHROPIC_ORGANIZATION_ID       = var.anthropic.organization_id
     ANTHROPIC_SERVICE_ACCOUNT_ID    = var.anthropic.service_account_id
     ANTHROPIC_WORKSPACE_ID          = var.anthropic.workspace_id
-    ANTHROPIC_MODEL                 = var.anthropic.model
+    ANTHROPIC_MODEL                 = var.models.default
     OPENAI_WIF_AUDIENCE             = local.audience
     OPENAI_IDENTITY_PROVIDER_ID     = var.openai.identity_provider_id
     OPENAI_SERVICE_ACCOUNT_ID       = var.openai.service_account_id
@@ -51,6 +51,9 @@ locals {
     APP_DAY_USD          = tostring(var.limits.app_day_usd)
     PROVIDER_MONTH_USD   = tostring(var.limits.provider_month_usd)
     NEW_INSTALLS_PER_DAY = tostring(var.limits.new_installs_per_day)
+    }, length(var.models.by_feature) == 0 ? {} : {
+
+    GATEWAY_MODELS = jsonencode(var.models.by_feature)
   })
 }
 

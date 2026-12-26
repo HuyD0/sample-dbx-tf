@@ -6,6 +6,7 @@ copy of `main` and run the command.
 | I want to | Change | Then run |
 |---|---|---|
 | Put a new version of the personal AI gateway's code live | The code in [`services/ai-gateway/`](../services/ai-gateway/README.md), in a pull request | `make deploy` in that folder |
+| Change which model answers a phone feature | [`ai-gateway/models.auto.tfvars`](../ai-gateway/models.auto.tfvars), see [below](#changing-a-model) | `./stack.sh up ai-gateway` |
 | Trace another app behind the personal AI gateway | Add it to `traced_apps` in `ai-gateway/terraform.tfvars` | `./stack.sh up ai-gateway` |
 | Move a model service to a newer model | `model` on its line in `gateway.auto.tfvars`. For a Foundry model, add it to `models` in [`foundry/variables.tf`](../foundry/variables.tf) first | `./stack.sh up foundry databricks` if Foundry changed. The gateway deploys itself on merge |
 | Add a model service | A new line in `gateway.auto.tfvars`, named after the model's family | A pull request |
@@ -51,6 +52,18 @@ make -C services/ai-gateway check
 ```
 
 They need no sign-in and create nothing.
+
+## Changing a model
+
+The phone apps ask for a feature, such as `botlane-capture`, and the gateway decides which model answers. So a
+change needs no new app.
+
+1. If the model is new to the gateway, add its price in
+   [`prices.py`](../services/ai-gateway/service/prices.py) from the lab's pricing page, merge it and run
+   `make deploy`. The gateway refuses a model without a price, so this comes first.
+2. Try it on one feature: a line in `by_feature`, in a pull request. Say why, with the test scores once there are any.
+3. `./stack.sh up ai-gateway`, then use that feature on a phone.
+4. To go back, undo the line and run the same command.
 
 ## Adding a service
 
