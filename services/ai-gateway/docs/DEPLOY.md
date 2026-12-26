@@ -31,6 +31,7 @@ It ends with the `image` line for `ai-gateway/terraform.tfvars`. Terraform reads
 ## What it does not check
 
 - **A real model call.** Only a genuine iPhone app can get a session, so try the app after a deploy.
+- **Problems on real phones.** Run `make logs` a while later ([LOGS.md](LOGS.md)).
 - **Spending records and traces.** Look at `/status` in the app, and at the traces in Databricks.
 
 If you stop it with Ctrl-C after typing `yes`, nothing is put back by itself. Use the `make rollback` line it printed.

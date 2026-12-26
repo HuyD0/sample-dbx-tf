@@ -42,6 +42,7 @@ The same verbs work for every folder. `WHAT` says which one, and `make help` lis
 | `make deploy` | Applies it, after you type `yes` | Builds it and makes it live, after you type `yes` |
 | `make rollback` | None: undo the commit and deploy again | Goes back to the build in `TO=<commit>` |
 | `make destroy` | Removes it, after you type `yes` | None: destroy what it runs on |
+| `make logs` | None | [What went wrong lately](services/ai-gateway/docs/LOGS.md), or all about one request |
 
 `make sync` and `make query` copy the AI traces to your Mac and [query them for nothing](docs/TRACES.md).
 [What costs money](docs/COSTS.md) says what to ask about before running it.

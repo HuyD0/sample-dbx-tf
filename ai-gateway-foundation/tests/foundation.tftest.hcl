@@ -10,6 +10,9 @@ mock_provider "azurerm" {
       principal_id = "00000000-0000-4000-8000-000000000022"
     }
   }
+  mock_resource "azurerm_log_analytics_workspace" {
+    defaults = { workspace_id = "00000000-0000-4000-8000-000000000041" }
+  }
 }
 mock_provider "azuread" {
   mock_resource "azuread_application" {
@@ -51,7 +54,18 @@ run "what_the_labs_are_given" {
 
 run "the_environment_is_kept_here" {
   assert {
-    condition     = azapi_resource.environment.body.properties == { environmentMode = "Express" } && azapi_resource.environment.name == "cae-ai-gateway-dev-eastus2"
-    error_message = "The environment must be express, with no log destination, and keep its name."
+    condition     = azapi_resource.environment.body.properties.environmentMode == "Express" && azapi_resource.environment.name == "cae-ai-gateway-dev-eastus2"
+    error_message = "The environment must be express and keep its name."
+  }
+}
+
+run "logs_are_kept_and_stay_free" {
+  assert {
+    condition     = azapi_resource.environment.body.properties.appLogsConfiguration.logAnalyticsConfiguration.customerId == "00000000-0000-4000-8000-000000000041"
+    error_message = "The environment must send its logs to the workspace made here."
+  }
+  assert {
+    condition     = azurerm_log_analytics_workspace.gateway.retention_in_days == 30 && azurerm_log_analytics_workspace.gateway.daily_quota_gb * 31 < 5
+    error_message = "Logs are kept 30 days, and a month of them must fit in the 5 GB Azure gives free."
   }
 }

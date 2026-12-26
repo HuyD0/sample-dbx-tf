@@ -7,6 +7,7 @@
 #   make plan      what is live, and what a deploy would put there
 #   make deploy    put the newest commit on GitHub's main live (asks first)
 #   make rollback  go back to an earlier build (asks first)
+#   make logs      what went wrong lately, or everything about one request
 #   make probe     run one of the small proofs against a deployed copy (service/README.md)
 #
 # What the service runs on is Terraform: ../../ai-gateway-foundation and ../../ai-gateway.
@@ -30,7 +31,7 @@ NAME        ?=
 # Optional query string, for example PROBE_QUERY=audience=openai
 PROBE_QUERY ?=
 
-.PHONY: help check test scrub run image probe plan deploy rollback clean
+.PHONY: help check test scrub run image probe plan deploy rollback logs clean
 
 help:
 	@echo "make check                              tests + scrub"
@@ -40,6 +41,7 @@ help:
 	@echo "make plan                               what is live, and what a deploy would put there"
 	@echo "make deploy                             put GitHub's main live; asks first (docs/DEPLOY.md)"
 	@echo "make rollback TO=<commit>               go back to an earlier build; asks first"
+	@echo "make logs [ID=...] [SINCE=7d] [ALL=1]   what went wrong lately, or one request (docs/LOGS.md)"
 
 # The venv is rebuilt when either requirements file changes.
 $(VENV)/.installed: service/requirements.txt tests/requirements.txt
@@ -85,6 +87,9 @@ deploy:
 
 rollback:
 	@tools/deploy.sh rollback "$(TO)"
+
+logs:
+	@python3 tools/logs.py --id "$(ID)" --since "$(SINCE)" $(if $(ALL),--all)
 
 clean:
 	rm -rf $(VENV) .pytest_cache

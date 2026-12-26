@@ -55,7 +55,9 @@ resource "azuread_service_principal" "audience" {
 # environment, and that address is built into the iPhone apps. A new environment would break them all.
 #
 # Express wakes from zero in about 7 seconds; the standard mode took 23 to 35. The azurerm provider
-# has no setting for it (checked in 5.16.0), hence azapi. No log settings means no log destination.
+# has no setting for it (checked in 5.16.0), hence azapi.
+#
+# Changing where the logs go keeps the environment. Look for "replace" in the plan before saying yes.
 resource "azapi_resource" "environment" {
   type      = "Microsoft.App/managedEnvironments@2026-07-01"
   name      = "cae-${local.name}"
@@ -66,6 +68,26 @@ resource "azapi_resource" "environment" {
   body = {
     properties = {
       environmentMode = "Express"
+      # The only way to keep logs that express has. Azure does not give the key back when asked.
+      appLogsConfiguration = {
+        destination = "log-analytics"
+        logAnalyticsConfiguration = {
+          customerId = azurerm_log_analytics_workspace.gateway.workspace_id
+          sharedKey  = azurerm_log_analytics_workspace.gateway.primary_shared_key
+        }
+      }
     }
   }
+}
+
+# Where the gateway's log lines are kept, for "make logs". They hold numbers and fixed words, no text
+# from a request. Azure gives 5 GB a month free; the daily limit stays under that, whatever happens.
+resource "azurerm_log_analytics_workspace" "gateway" {
+  name                = "log-${local.name}"
+  resource_group_name = azurerm_resource_group.gateway.name
+  location            = azurerm_resource_group.gateway.location
+  sku                 = "PerGB2018"
+  retention_in_days   = 30
+  daily_quota_gb      = 0.1
+  tags                = local.tags
 }
