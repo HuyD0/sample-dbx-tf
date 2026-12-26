@@ -19,3 +19,8 @@ updates:
     directory: /services/ai-gateway/service
     schedule:
       interval: monthly
+    # Security rebuilds of 3.12 still come. A newer Python is moved to by hand, because the checks
+    # here run on 3.12 and do not build the image, so they cannot show that a newer one works.
+    ignore:
+      - dependency-name: python
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
