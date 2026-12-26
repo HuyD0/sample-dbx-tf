@@ -1,5 +1,5 @@
-# The personal AI gateway: one small container that calls Anthropic and OpenAI and writes traces to
-# Databricks, all as the identity from ai-gateway-foundation/. It stores no keys.
+# The personal AI gateway: one small container that calls Anthropic, OpenAI and Foundry and writes
+# traces to Databricks, all as the identity from ai-gateway-foundation/. It stores no keys.
 # Everything here can be destroyed and built again. Who the gateway is stays in the foundation.
 
 locals {
@@ -18,6 +18,10 @@ locals {
   resource_group_id = "/subscriptions/${var.subscription_id}/resourceGroups/${local.foundation.resource_group_name}"
 
   audience = "api://${local.foundation.audience_client_id}"
+
+  # Foundry is connected only while a chosen model is in it.
+  uses_foundry = anytrue([for model in concat([var.models.default], values(var.models.by_feature)) : startswith(model, "foundry/")])
+  foundry      = one(data.terraform_remote_state.foundry[*].outputs)
 
   # Exactly what the service reads. Lab IDs are not secrets, but they stay out of this public repo.
   environment = merge({
@@ -54,7 +58,10 @@ locals {
     }, length(var.models.by_feature) == 0 ? {} : {
 
     GATEWAY_MODELS = jsonencode(var.models.by_feature)
-  })
+    }, local.uses_foundry ? {
+
+    FOUNDRY_ENDPOINT = local.foundry.gateway.base_url
+  } : {})
 }
 
 data "terraform_remote_state" "foundation" {
@@ -75,6 +82,38 @@ data "terraform_remote_state" "azure" {
 data "terraform_remote_state" "databricks" {
   backend = "azurerm"
   config  = merge(local.backend, { container_name = "tfstate", key = "databricks.tfstate" })
+}
+
+data "terraform_remote_state" "foundry" {
+  count = local.uses_foundry ? 1 : 0
+
+  backend = "azurerm"
+  config  = merge(local.backend, { container_name = "tfstate", key = "foundry.tfstate" })
+
+  lifecycle {
+    postcondition {
+      condition     = can(self.outputs.account_id)
+      error_message = "Deploy foundry/ first: it has not recorded its account yet."
+    }
+    postcondition {
+      condition = length(setsubtract(
+        [for model in concat([var.models.default], values(var.models.by_feature)) : trimprefix(model, "foundry/") if startswith(model, "foundry/")],
+        try(self.outputs.gateway.models, []),
+      )) == 0
+      error_message = "models names a Foundry model that is not deployed. Add it in foundry/ and deploy that first."
+    }
+  }
+}
+
+# The gateway may call the models in Foundry and do nothing else there. By ID, because Microsoft is
+# renaming these roles: this one is Cognitive Services OpenAI User.
+resource "azurerm_role_assignment" "foundry" {
+  count = local.uses_foundry ? 1 : 0
+
+  scope              = local.foundry.account_id
+  role_definition_id = "/subscriptions/${var.subscription_id}/providers/Microsoft.Authorization/roleDefinitions/5e0bd9bd-7b93-4f28-af87-19fc36ad61bd"
+  principal_id       = local.foundation.identity_object_id
+  principal_type     = "ServicePrincipal"
 }
 
 # The environment moved to the foundation, because the gateway's address comes from it. This makes

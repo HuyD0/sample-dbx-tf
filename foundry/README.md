@@ -14,15 +14,17 @@ One Foundry account for the environment, in its own resource group,
 make deploy WHAT=foundry   # from the top folder
 ```
 
-**Apps call the model through the Databricks AI gateway**, not here. Only the gateway's managed
-identity and the admins may call it, so there is no key and no way round the gateway's limits.
+**Apps call the model through a gateway**, not here. Only the Databricks AI gateway's managed identity, the
+admins and, when one of its models is chosen there, the personal AI gateway may call it. So there is no key and
+no way round the gateways' limits.
 `databricks/` registers that identity, and `databricks-gateway/` makes the entries.
 
 There are no Foundry projects, because no app builds agents in Foundry. Add them when one does.
 
 ## Adding a model
 
-Add it to `models` here, then to `model_services` in `databricks-gateway/gateway.auto.tfvars`.
+Add it to `models` here, then to `model_services` in `databricks-gateway/gateway.auto.tfvars`. For the phone apps,
+see [Changing a model](../docs/MAINTAINING.md#changing-a-model) instead of the second step.
 Check first that the region offers it and that you have quota:
 
 ```shell

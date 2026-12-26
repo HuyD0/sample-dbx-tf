@@ -20,7 +20,7 @@ from .tokens import Tokens
 
 FIELDS = (
     "request_id", "lab_request_id", "app", "install", "feature", "logical_model",
-    "model", "outcome", "status", "stop_reason", "input_tokens", "cache_read_tokens",
+    "provider", "model", "outcome", "status", "stop_reason", "input_tokens", "cache_read_tokens",
     "cache_write_tokens", "output_tokens", "cost_micros", "reserved_micros", "first_event_ms",
     "total_ms", "app_version",
 )  # fmt: skip
@@ -113,7 +113,7 @@ class MlflowTraces:
                 **{f"gw.{name}": value for name, value in record.items()},
                 # MLflow's own names, so its token charts work.
                 "mlflow.llm.model": record.get("model") or "unknown",
-                "mlflow.llm.provider": "anthropic",
+                "mlflow.llm.provider": record.get("provider") or "unknown",
                 "mlflow.chat.tokenUsage": {
                     "input_tokens": record.get("input_tokens", 0),
                     "output_tokens": record.get("output_tokens", 0),

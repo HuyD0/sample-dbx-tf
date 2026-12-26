@@ -1,3 +1,8 @@
+output "account_id" {
+  description = "The Foundry account, for the personal AI gateway's permission to call its models."
+  value       = azurerm_cognitive_account.foundry.id
+}
+
 output "gateway" {
   description = "What the Databricks AI gateway needs to call the models."
   value = {

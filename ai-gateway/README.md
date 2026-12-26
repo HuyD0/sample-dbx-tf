@@ -1,7 +1,7 @@
 # Personal AI gateway
 
-A small service that calls Anthropic and OpenAI for the owner's own apps and records each call as
-a trace in Databricks. It signs in everywhere as one Azure managed identity, so it stores no keys.
+A small service that calls Anthropic, OpenAI and Microsoft Foundry for the owner's own apps and records each
+call as a trace in Databricks. It signs in everywhere as one Azure managed identity, so it stores no keys.
 It sleeps when nobody calls it and then costs nothing.
 
 Everything in this folder can be destroyed and built again. Who the gateway is, and its address, live in
@@ -42,7 +42,8 @@ GitHub Actions does not deploy this folder: it never sees that file.
 - **Destroying it deletes the traces, the spend counters and the list of phones.** Phones register again by
   themselves, and one you had turned off can too. The address stays the same. The experiment IDs are new, and
   the gateway is given them by the same `make deploy`.
-- **Which model answers.** `models.auto.tfvars` says, for all features or for one. It is committed.
+- **Which model answers.** `models.auto.tfvars` says, for all features or for one. It is committed. The right to
+  call Foundry is made when a chosen model is there, and removed when none is.
   See [changing a model](../docs/MAINTAINING.md#changing-a-model).
 - **Which apps may call.** `apps` lists them with their Apple identity, and `limits` holds the spending limits.
   With no apps listed, the service answers none.

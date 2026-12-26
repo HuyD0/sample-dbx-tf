@@ -64,6 +64,14 @@ override_data {
   values = { outputs = { workspace_host = "https://adb-1.1.azuredatabricks.net", warehouse_id = "abc", gateway_catalog = "platform_dev" } }
 }
 
+override_data {
+  target = data.terraform_remote_state.foundry
+  values = { outputs = {
+    account_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.CognitiveServices/accounts/a"
+    gateway    = { base_url = "https://a.openai.azure.com", models = ["n"] }
+  } }
+}
+
 variables {
   subscription_id       = "00000000-0000-0000-0000-000000000000"
   tenant_id             = "00000000-0000-4000-8000-000000000001"
@@ -146,6 +154,41 @@ run "one_feature_on_another_model" {
     condition     = local.environment.ANTHROPIC_MODEL == "m" && jsondecode(local.environment.GATEWAY_MODELS) == { b = "n" }
     error_message = "One feature must be able to use another model while the rest keep the default."
   }
+  assert {
+    condition     = length(azurerm_role_assignment.foundry) == 0 && !contains(keys(local.environment), "FOUNDRY_ENDPOINT")
+    error_message = "Without a Foundry model the gateway gets no access to Foundry."
+  }
+}
+
+run "a_model_in_foundry" {
+  variables {
+    apps   = { app-one = { app_id = "TEAMID1234.com.example.one", models = ["a", "b"] } }
+    models = { default = "m", by_feature = { b = "foundry/n" } }
+  }
+  assert {
+    condition     = local.environment.FOUNDRY_ENDPOINT == "https://a.openai.azure.com" && jsondecode(local.environment.GATEWAY_MODELS) == { b = "foundry/n" }
+    error_message = "The service must be told where Foundry is."
+  }
+  assert {
+    condition     = azurerm_role_assignment.foundry[0].principal_id == "00000000-0000-4000-8000-000000000022" && endswith(azurerm_role_assignment.foundry[0].scope, "/accounts/a") && endswith(azurerm_role_assignment.foundry[0].role_definition_id, "5e0bd9bd-7b93-4f28-af87-19fc36ad61bd")
+    error_message = "The gateway's identity may call that one account's models, and nothing more."
+  }
+}
+
+run "a_foundry_model_that_is_not_deployed" {
+  command = plan
+  variables {
+    models = { default = "foundry/missing" }
+  }
+  expect_failures = [data.terraform_remote_state.foundry]
+}
+
+run "a_model_from_an_unknown_lab" {
+  command = plan
+  variables {
+    models = { default = "other/x" }
+  }
+  expect_failures = [var.models]
 }
 
 run "refuses_a_model_for_a_feature_no_app_has" {

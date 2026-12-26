@@ -50,6 +50,7 @@ ALL_SETTINGS = [
     "OPENAI_MODEL",
     "OPENAI_BASE_URL",
     "OPENAI_TOKEN_URL",
+    "FOUNDRY_ENDPOINT",
 ]
 
 FULL_ENV = {
@@ -69,6 +70,7 @@ FULL_ENV = {
     "OPENAI_MODEL": "gpt-test-model",
     "OPENAI_BASE_URL": "https://openai.test/v1",
     "OPENAI_TOKEN_URL": "https://auth.openai.test/oauth/token",
+    "FOUNDRY_ENDPOINT": "https://foundry.test",
     "DATABRICKS_HOST": "https://databricks.test",
     "DATABRICKS_EXPERIMENT_ID": "4242",
 }
@@ -182,6 +184,8 @@ class FakeWorld:
             return "openai_exchange"
         if host == "openai.test" and path == "/v1/responses":
             return "openai_call"
+        if host == "foundry.test" and path == "/openai/v1/responses":
+            return "foundry_call"
         if host == "databricks.test" and path == "/api/2.0/mlflow/experiments/get":
             return "databricks_read"
         if host == "databricks.test" and path.endswith("/set-experiment-tag"):
@@ -285,6 +289,7 @@ def fake_provider_hosts(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         providers, "OPENAI_API_HOSTS", providers.OPENAI_API_HOSTS | {"openai.test"}
     )
+    monkeypatch.setattr(providers, "FOUNDRY_TEST_HOSTS", frozenset({"foundry.test"}))
     monkeypatch.setattr(providers, "DATABRICKS_TEST_HOSTS", frozenset({"databricks.test"}))
 
 

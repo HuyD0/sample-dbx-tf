@@ -1,4 +1,7 @@
-"""One Claude call: check what the app sent, send it on, pass the reply back.
+"""One model call: check what the app sent, send it on, pass the reply back.
+
+This file is for Claude. responses.py does the same for OpenAI's models and
+shares what is here.
 
 The request is checked against a list of what the apps really send. Anything
 else is refused, because an unknown option could cost money the ledger does not
@@ -13,7 +16,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import AsyncGenerator, AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator, Iterator
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -30,7 +33,9 @@ FIELDS = frozenset(
 )  # fmt: skip
 BLOCKS = frozenset({"text", "tool_use", "thinking", "redacted_thinking"})
 
-# The most a picture counts for on current models is 4,784 tokens.
+# The most a picture counts for: 4,784 tokens on current Claude models. On
+# OpenAI's, 3,000 at the size responses.py asks for. OpenAI's table does not
+# list its newest models yet; this leaves room for them.
 IMAGE_TOKENS = 5_000
 # Room for what the lab adds by itself: tool instructions (up to 406 tokens)
 # and the note about the reply's schema, whose size is not published.
@@ -53,7 +58,8 @@ STOP_WORDS = frozenset(
         "model_context_window_exceeded", "server_timeout",
     }
 )  # fmt: skip
-_REQUEST_ID = re.compile(r"req_[A-Za-z0-9]{1,60}")
+# Anthropic's and OpenAI's shape, or the plain UUID that Azure uses.
+_REQUEST_ID = re.compile(r"req_[A-Za-z0-9]{1,60}|[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
 
 
 def _word(value: Any, known: frozenset[str]) -> str:
@@ -76,24 +82,26 @@ class Checked:
     pictures: tuple[int, ...]  # the length of each one's base64
 
     def ready(self, model: str) -> tuple[bytes, int]:
-        """The exact bytes to send, and the most tokens they could be. Measured
-        on what is sent, not on what arrived: writing JSON again can make it
-        longer (1e15) or shorter (escaped slashes in a picture).
+        """The exact bytes to send to Claude, and the most tokens they could be."""
+        return encoded({**self.body, "model": model}, self.pictures)
 
-        A token is taken to be at least one byte of it. That is how such
-        tokenizers work; Anthropic does not state it. A picture's data is not
-        read as text, so its bytes are swapped for the most a picture costs."""
-        try:
-            sent = json.dumps(
-                {**self.body, "model": model},
-                ensure_ascii=False,
-                separators=(",", ":"),
-                allow_nan=False,
-            ).encode()
-        except (ValueError, RecursionError):
-            raise BadRequest("the body is not JSON") from None
-        text = len(sent) - sum(self.pictures)
-        return sent, text + IMAGE_TOKENS * len(self.pictures) + EXTRA_TOKENS
+
+def encoded(body: dict[str, Any], pictures: tuple[int, ...]) -> tuple[bytes, int]:
+    """The bytes of a request, and the most tokens they could be. Measured on
+    what is sent, not on what arrived: writing JSON again can make it longer
+    (1e15) or shorter (escaped slashes in a picture).
+
+    A token is taken to be at least one byte of it. That is how such
+    tokenizers work; the labs do not state it. A picture's data is not read as
+    text, so its bytes are swapped for the most a picture costs."""
+    try:
+        sent = json.dumps(
+            body, ensure_ascii=False, separators=(",", ":"), allow_nan=False
+        ).encode()
+    except (ValueError, RecursionError):
+        raise BadRequest("the body is not JSON") from None
+    text = len(sent) - sum(pictures)
+    return sent, text + IMAGE_TOKENS * len(pictures) + EXTRA_TOKENS
 
 
 def _plain_number(text: str) -> float:
@@ -251,7 +259,7 @@ async def _frames(response: httpx.Response) -> AsyncIterator[bytes]:
     # Whatever is left was cut off in the middle and is not passed on.
 
 
-def _event(frame: bytes) -> dict[str, Any]:
+def parsed(frame: bytes) -> dict[str, Any]:
     data = b"\n".join(
         line[5:].strip() for line in frame.split(b"\n") if line.startswith(b"data:")
     )
@@ -274,21 +282,12 @@ def _error_kind(value: Any) -> tuple[str, str | None]:
     return _word(error.get("type"), ERROR_WORDS), code and _word(code, ERROR_WORDS)
 
 
-class Call:
-    """One call to Claude. `start` sends it and waits for the first event, so
-    a refusal can still be answered with a proper status. `frames` then gives
-    the reply, event by event, exactly as the lab sent it."""
-
-    def __init__(
-        self,
-        client: httpx.AsyncClient,
-        config: providers.AnthropicConfig,
-        token: str,
-        body: bytes,
-    ) -> None:
-        self.reply = Reply()
-        self._client = client
-        self._request = client.build_request(
+def claude(
+    client: httpx.AsyncClient, config: providers.AnthropicConfig, token: str, body: bytes
+) -> Call:
+    return Call(
+        client,
+        client.build_request(
             "POST",
             f"{config.base_url}/v1/messages",
             headers={
@@ -298,10 +297,40 @@ class Call:
                 "content-type": "application/json",
             },
             content=body,
-        )
+        ),
+    )
+
+
+class Call:
+    """One call to a lab. `start` sends it and waits for the first event, so
+    a refusal can still be answered with a proper status. `frames` then gives
+    the reply, event by event: Claude's exactly as the lab sent it."""
+
+    id_header = "request-id"
+
+    def __init__(self, client: httpx.AsyncClient, request: httpx.Request) -> None:
+        self.reply = Reply()
+        self._client = client
+        self._request = request
         self._response: httpx.Response | None = None
         self._source: AsyncIterator[bytes] | None = None
-        self._first: list[bytes] = []
+        self._first: list[tuple[str, bytes]] = []
+
+    def _translate(self, frame: bytes) -> Iterator[tuple[dict[str, Any], bytes]]:
+        """What one event of the lab becomes: Claude's event, and its bytes for
+        the phone. Raises Cut when the lab reports an error."""
+        event = parsed(frame)
+        if event.get("type") == "error":
+            raise Cut(_error_kind(event)[0])
+        yield event, frame
+
+    def _refused(self, status: int, value: Any, retry_after: str | None) -> Refused:
+        """From the body of an answer that is not a reply."""
+        kind, code = _error_kind(value)
+        # A refused request makes no tokens. After a 5xx other than "busy",
+        # work may have been done, so the reservation is kept.
+        billed = status >= 500 and status != 529
+        return Refused(status, code if code and code != "other" else kind, billed, retry_after)
 
     async def start(self) -> None:
         try:
@@ -312,7 +341,7 @@ class Call:
             # It may have arrived, so it may be billed. It is not sent again.
             raise Refused(None, "no_answer", billed=True) from None
         response = self._response
-        lab_id = response.headers.get("request-id", "")
+        lab_id = response.headers.get(self.id_header, "")
         self.reply.lab_request_id = lab_id if _REQUEST_ID.fullmatch(lab_id) else None
         if response.status_code != 200:
             raise await self._refusal(response)
@@ -321,12 +350,10 @@ class Call:
         self._source = _frames(response)
         try:
             async for frame in self._source:
-                event = _event(frame)
-                if event.get("type") == "error":
-                    raise Refused(200, _error_kind(event)[0], billed=True)
-                self.reply.note(event)
-                self._first.append(frame)
-                if event.get("type") == "message_start":
+                for event, sent in self._translate(frame):
+                    self.reply.note(event)
+                    self._first.append((str(event.get("type")), sent))
+                if any(kind == "message_start" for kind, _ in self._first):
                     return
         except httpx.HTTPError:
             raise Refused(200, "no_answer", billed=True) from None
@@ -341,28 +368,21 @@ class Call:
                 body += piece
                 if len(body) > 65_536:
                     break
-            kind, code = _error_kind(json.loads(body))
+            value = json.loads(body)
         except (httpx.HTTPError, ValueError, RecursionError):
-            kind, code = "http_error", None
-        status = response.status_code
-        # A refused request makes no tokens. After a 5xx other than "busy",
-        # work may have been done, so the reservation is kept.
-        billed = status >= 500 and status != 529
-        return Refused(status, code if code and code != "other" else kind, billed, response.headers.get("retry-after"))
+            value = None
+        return self._refused(response.status_code, value, response.headers.get("retry-after"))
 
     async def frames(self) -> AsyncGenerator[tuple[str, bytes]]:
         """(event type, its bytes). Raises Cut unless message_stop arrives."""
         assert self._source is not None
-        for frame in self._first:
-            yield str(_event(frame).get("type")), frame
+        for item in self._first:
+            yield item
         try:
             async for frame in self._source:
-                event = _event(frame)
-                kind = str(event.get("type"))
-                if kind == "error":
-                    raise Cut(_error_kind(event)[0])
-                self.reply.note(event)
-                yield kind, frame
+                for event, sent in self._translate(frame):
+                    self.reply.note(event)
+                    yield str(event.get("type")), sent
                 if self.reply.finished:
                     return
         except httpx.HTTPError:
