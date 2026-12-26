@@ -31,7 +31,7 @@ load_settings() {
 read_live() {
   live_image="$(app show --query 'properties.template.containers[0].image' -o tsv)" || fail "Could not read the app. Run: az login"
   host="$(app show --query properties.configuration.ingress.fqdn -o tsv)" || fail "Could not read the app's address."
-  [ -n "$live_image" ] && [ -n "$host" ] || fail "The app has no image or no public address."
+  if [ -z "$live_image" ] || [ -z "$host" ]; then fail "The app has no image or no public address."; fi
 }
 
 # The registry's own answer, so a tag that moved on this Mac does not matter.
