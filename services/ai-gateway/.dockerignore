@@ -1,0 +1,6 @@
+# The image is built from service/ (see the Makefile), which has its own ignore file.
+# This one is a guard for a build started from this folder by mistake.
+*
+!service
+**/.venv
+**/__pycache__

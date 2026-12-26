@@ -34,7 +34,8 @@ GitHub Actions does not deploy this folder: it never sees that file.
 
 ## Know this
 
-- **New version of the service.** A deploy script changes the app's image. Terraform sets the image
+- **New version of the service.** Its code is in [`services/ai-gateway/`](../services/ai-gateway/README.md), and
+  `make deploy` there changes the app's image. Terraform sets the image
   only when it first makes the app, and leaves it alone afterwards.
 - **Traces.** Each app in `traced_apps` gets an experiment under `/ai-gateway-traces` and four tables
   in `platform_dev.ai_gateway_traces`. The link between the two is fixed when the experiment is made.

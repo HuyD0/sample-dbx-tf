@@ -15,7 +15,14 @@ before it recorded, so nothing needs editing after a rebuild.
 | 6 | [`ai-gateway/`](ai-gateway/README.md) | Optional: the gateway itself, its spend tables and its traces | You, after the console steps |
 | 7 | [`gcp/`](gcp/README.md) | Google project with a budget, and Gemini access from Azure without keys | You, once it is configured |
 
-An app's own infrastructure stays in that app's repo, under `infra/`.
+These folders are infrastructure only. Code that runs on it is kept apart:
+
+| Folder | What it is | Goes live with |
+|---|---|---|
+| [`services/ai-gateway/`](services/ai-gateway/README.md) | The program inside the personal AI gateway's container | `make deploy` in that folder, from your machine |
+
+The apps are not here. BotLane, BotLane Play and Daily Drill each have a repo of their own, and an app's own
+infrastructure stays in that repo, under `infra/`.
 
 New here? Read [how it fits together](docs/ARCHITECTURE.md), then [why it is built this way](docs/DECISIONS.md).
 Unfamiliar words are in the [glossary](docs/GLOSSARY.md). Changing something? See [common changes](docs/MAINTAINING.md).
@@ -84,7 +91,7 @@ control the whole subscription, which is a lot to hand to GitHub for one person'
 
 The gateway calls the model providers itself, without keys, so the phone apps' model calls do not pass
 through the Databricks gateway. Only their traces reach Databricks. It is built by `ai-gateway-foundation/`
-and `ai-gateway/`. Its first real version runs, but no phone has used it yet.
+and `ai-gateway/`. Its code is in [`services/ai-gateway/`](services/ai-gateway/README.md).
 
 Do not add an app here just because it exists. Add something when an app needs it and cannot make it itself.
 
@@ -182,6 +189,7 @@ The `checks` workflow runs these without signing in to anything:
 ```shell
 terraform fmt -check -recursive
 terraform init -backend=false && terraform validate && terraform test    # in each folder
-shellcheck stack.sh tests/stack-test.sh
+shellcheck stack.sh tests/stack-test.sh services/ai-gateway/tools/deploy.sh
 tests/stack-test.sh
+make -C services/ai-gateway check
 ```

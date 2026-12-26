@@ -31,7 +31,7 @@ flowchart LR
 ```
 
 There are two routes on purpose. Daily Drill lives inside Databricks, so it uses the gateway there.
-Phones have no Databricks or Entra identity, so phone apps go through a small service of their own. That service, the personal AI gateway, is built by `ai-gateway-foundation/` and `ai-gateway/`. Its first real version runs, but no phone has used it yet.
+Phones have no Databricks or Entra identity, so phone apps go through a small service of their own. That service, the personal AI gateway, is built by `ai-gateway-foundation/` and `ai-gateway/`. Its code is in [`services/ai-gateway/`](../services/ai-gateway/README.md).
 
 ## What happens when Daily Drill asks Foundry a question
 

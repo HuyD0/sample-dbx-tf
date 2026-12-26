@@ -25,6 +25,7 @@ Each choice, the reason, and where to check it. Use this to learn from, and to a
 | Actions are fixed to exact commits | A version tag can be moved to other code. Dependabot proposes updates | [GitHub: secure use](https://docs.github.com/actions/reference/security/secure-use) |
 | No destroy workflow | One wrong click should not be able to delete everything | |
 | The AI gateway is two folders | Its identity must stay, because the labs' trust is typed in by hand, and so must its address, because it is built into the iPhone apps. Everything else can be rebuilt freely | [`ai-gateway-foundation/README.md`](../ai-gateway-foundation/README.md) |
+| The gateway's code is in this repo, apart from its Terraform | One person changes both, and a new app needs both. They stay in separate folders because they go live differently: code with `make deploy`, infrastructure with `stack.sh`. The apps keep their own repos, because each has its own releases | [`services/ai-gateway/`](../services/ai-gateway/README.md) |
 | One token audience for both labs | Simpler: one registration and one value to type. The cost: a token meant for one lab would also pass the other's rule, for the day it lasts. Both rules still pin the gateway's identity | [`ai-gateway-foundation/main.tf`](../ai-gateway-foundation/main.tf) |
 | An app's experiments live with the app | They are the gateway's, not the platform's, so they are built and destroyed with it | [`ai-gateway/README.md`](../ai-gateway/README.md) |
 | `azurerm` first, `azapi` only when it cannot do the job | `azurerm` is easier to read and has sensible defaults. `azapi` is used for the serverless workspace and for express Container Apps, with the reason beside each | [`LEARN.md`](LEARN.md#3-two-providers-for-one-cloud-azurerm-and-azapi), [Microsoft's comparison](https://learn.microsoft.com/azure/developer/terraform/provider-selection-azurerm-vs-azapi) |
@@ -38,7 +39,7 @@ Every folder except `gcp/` has been built once. These were checked against docum
 - Whether Lakebase works in a serverless workspace. `drill cloud port` checks it without changing anything.
 - Restoring Daily Drill's progress into a new workspace.
 - The `gateway` workflow, end to end.
-- A phone using the personal AI gateway: signing in, a Claude call, its spending and its trace.
+- `make deploy` for the personal AI gateway, from the build to the switch. Its tests use a pretend cloud.
 - The Google folder, built for real.
 - A real destroy and rebuild, end to end.
 

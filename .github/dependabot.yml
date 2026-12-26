@@ -1,4 +1,4 @@
-# The actions are fixed to exact commits, so something has to propose newer ones.
+# Actions, packages and the base image are fixed to exact versions, so something has to propose newer ones.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -8,3 +8,14 @@ updates:
     groups:
       actions:
         patterns: ["*"]
+  - package-ecosystem: pip
+    directories: ["/services/ai-gateway/service", "/services/ai-gateway/tests"]
+    schedule:
+      interval: monthly
+    groups:
+      gateway-packages:
+        patterns: ["*"]
+  - package-ecosystem: docker
+    directory: /services/ai-gateway/service
+    schedule:
+      interval: monthly

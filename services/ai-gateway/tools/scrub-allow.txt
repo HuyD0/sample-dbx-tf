@@ -1,0 +1,8 @@
+# Exact values tools/scrub.py should not report, one per line.
+# Text after a # is a comment. Say why each value is safe.
+#
+# Only list a value that is public and the same for everyone, such as the ID of
+# a built-in Azure role. Never list a tenant, subscription, object or client ID
+# here: those belong in Terraform variables and environment variables.
+# Azure Databricks' own application ID in Microsoft Entra. Public, the same for everyone.
+2ff814a6-3304-4ab8-85cb-cd0e6f879c1d
