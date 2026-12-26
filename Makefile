@@ -13,13 +13,15 @@ override WHAT := $(patsubst %/,%,$(WHAT))
 FOLDERS := $(filter-out all,$(WHAT))
 SERVICE := $(filter $(SERVICES),$(WHAT))
 
+# Runs the Python scripts with the versions they name. GitHub has pipx, which fetches it.
+UV := $(or $(shell command -v uv),pipx run uv==0.12.24)
 # The same version everywhere, so a script cannot pass here and fail on GitHub.
 SHELLCHECK := koalaman/shellcheck:v0.12.0@sha256:58f379f5dc85dd049c9795f66706745f7cf9c8638f5149f4a5b87c0d42de4149
 
 # On GitHub nobody can type yes: the approval happened there. That way also refuses to delete anything.
 APPLY := $(if $(filter true,$(GITHUB_ACTIONS)),deploy,up)
 
-.PHONY: help folders check plan deploy rollback destroy bootstrap settings-save settings-restore named one-kind
+.PHONY: help folders check plan deploy rollback destroy sync query sync-weekly bootstrap settings-save settings-restore named one-kind
 
 help:
 	@echo "make check    [WHAT=folder]            offline checks; without WHAT, all of them"
@@ -27,6 +29,9 @@ help:
 	@echo "make deploy    WHAT=folder             make it live; asks first"
 	@echo "make rollback  WHAT=service TO=commit  go back to an earlier build; asks first"
 	@echo "make destroy   WHAT=folder             remove infrastructure; asks first"
+	@echo "make sync                              copy the AI traces from Databricks to this Mac"
+	@echo "make query     [SQL='from calls']      query that copy; costs nothing (docs/TRACES.md)"
+	@echo "make sync-weekly [OFF=1]               copy by itself every Sunday, or stop"
 	@echo
 	@echo "make bootstrap                         once: state storage and GitHub's settings"
 	@echo "make settings-save                     copy your ignored settings files to Azure"
@@ -49,6 +54,7 @@ check/scripts:
 	docker run --rm --volume "$(CURDIR):/mnt:ro" $(SHELLCHECK) $$(git ls-files --cached --others --exclude-standard '*.sh')
 	tests/stack-test.sh
 	tests/make-test.sh
+	$(UV) run -q --script tests/traces-test.py
 
 $(addprefix check/,$(TERRAFORM)): check/%:
 	@tools/check-terraform.sh $*
@@ -79,6 +85,17 @@ rollback: named one-kind
 
 destroy: named one-kind
 	@$(if $(SERVICE),echo "A service has nothing of its own to destroy. Name the infrastructure it runs on." >&2; exit 2,./stack.sh down $(FOLDERS))
+
+sync:
+	@tools/traces.py sync
+
+# Through the environment, so that quotes in the SQL survive.
+query: export SQL := $(value SQL)
+query:
+	@tools/traces.py query
+
+sync-weekly:
+	@tools/traces.py weekly $(if $(OFF),off)
 
 bootstrap:
 	@./stack.sh bootstrap
