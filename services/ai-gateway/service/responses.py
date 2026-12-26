@@ -106,7 +106,20 @@ def ready(checked: Checked, model: str) -> tuple[bytes, int]:
         request["reasoning"] = {"effort": effort}
     if (wanted := options.get("format")) is not None:
         request["text"] = {"format": _format(_object(wanted, "output_config"))}
-    return messages.encoded(request, checked.pictures)
+    return messages.encoded(request, _pictures(asked))
+
+
+def _pictures(items: list[dict[str, Any]]) -> tuple[int, ...]:
+    """The length of each picture's data. Read from what is sent: a picture
+    that was counted but not sent would make the call look cheaper than it is."""
+    return tuple(
+        len(part["image_url"].partition(",")[2])
+        for item in items
+        for parts in (item.get("content"), item.get("output"))
+        if isinstance(parts, list)
+        for part in parts
+        if part["type"] == "input_image"
+    )
 
 
 def _object(value: Any, name: str) -> dict[str, Any]:
@@ -129,8 +142,10 @@ def _blocks(content: Any) -> list[dict[str, Any]]:
 
 
 def _texts(content: Any) -> list[str]:
-    found = [_string(b.get("text"), "text") for b in _blocks(content) if b["type"] == "text"]
-    return [text for text in found if text]
+    blocks = _blocks(content)
+    if any(block["type"] != "text" for block in blocks):
+        raise BadRequest("system may only hold text")
+    return [text for block in blocks if (text := _string(block.get("text"), "text"))]
 
 
 def _part(block: dict[str, Any]) -> dict[str, Any]:

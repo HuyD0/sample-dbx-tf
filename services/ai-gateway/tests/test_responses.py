@@ -318,6 +318,10 @@ def test_options_these_models_refuse_are_left_out():
 
 @pytest.mark.parametrize("change", [
     {"max_tokens": 15},
+    # Counted as a picture but not sent, this once made the reserved amount negative.
+    {"system": [{"type": "image", "source": {
+        "type": "base64", "media_type": "image/png", "data": "A" * 400_000}}], "max_tokens": 16},
+    {"system": [{"type": "thinking", "thinking": "x"}]},
     {"messages": [{"role": "system", "content": "x"}]},
     {"messages": [{"role": "user", "content": [{"type": "text", "text": 5}]}]},
     {"messages": [{"role": "user", "content": [{"type": "tool_use", "id": "a", "name": "b"}]}]},
@@ -345,10 +349,12 @@ async def test_a_request_that_cannot_be_translated_is_refused_before_it_costs(as
 def test_the_most_a_call_can_cost_counts_the_picture_not_its_data():
     data = "A" * 400_000
     source = {"type": "base64", "media_type": "image/png", "data": data}
-    content = [{"type": "image", "source": source}]
+    picture = {"type": "image", "source": source}
+    # One in the message itself, and one in what a tool gave back.
+    content = [{"type": "tool_result", "tool_use_id": "a", "content": [picture]}, picture]
     raw = json.dumps(body(messages=[{"role": "user", "content": content}])).encode()
     sent, tokens = responses.ready(messages.check(raw, 16_000), LUNA)
-    assert tokens == len(sent) - len(data) + messages.IMAGE_TOKENS + messages.EXTRA_TOKENS
+    assert tokens == len(sent) - 2 * len(data) + 2 * messages.IMAGE_TOKENS + messages.EXTRA_TOKENS
 
 
 def test_every_price_covers_its_own_worst_case():
