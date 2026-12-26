@@ -5,6 +5,7 @@ copy of `main` and run the command.
 
 | I want to | Change | Then run |
 |---|---|---|
+| Put a new version of the personal AI gateway's code live | The code in [`services/ai-gateway/`](../services/ai-gateway/README.md), in a pull request | `make deploy` in that folder |
 | Trace another app behind the personal AI gateway | Add it to `traced_apps` in `ai-gateway/terraform.tfvars` | `./stack.sh up ai-gateway` |
 | Move a model service to a newer model | `model` on its line in `gateway.auto.tfvars`. For a Foundry model, add it to `models` in [`foundry/variables.tf`](../foundry/variables.tf) first | `./stack.sh up foundry databricks` if Foundry changed. The gateway deploys itself on merge |
 | Add a model service | A new line in `gateway.auto.tfvars`, named after the model's family | A pull request |
@@ -46,6 +47,13 @@ copy of `main` and run the command.
 terraform fmt -check -recursive
 (cd <folder> && terraform init -backend=false && terraform validate && terraform test)
 tests/stack-test.sh
+make -C services/ai-gateway check
 ```
 
 They need no sign-in and create nothing.
+
+## Adding a service
+
+Code goes in `services/<name>/`, with its own README, tests and `make check`, and a job in
+`.github/workflows/checks.yml`. What it runs on goes in a Terraform folder at the top. An app with its own
+releases keeps its own repo.

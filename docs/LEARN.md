@@ -69,7 +69,8 @@ There were two ways out. `ignore_changes` would have hidden those settings, righ
 with `azapi` sends only what express has, so there is nothing to hide. A `moved` block told Terraform that the
 old and new resource are the same app, so it was updated and not rebuilt. The block was removed afterwards: it is only needed once.
 
-**Look at:** `ignore_changes` in that same file. It is right there, because a deploy script really does own the image.
+**Look at:** `ignore_changes` in that same file. It is right there, because
+[a deploy script](../services/ai-gateway/tools/deploy.sh) really does own the image.
 
 **Read:** [when to use which](https://learn.microsoft.com/azure/developer/terraform/provider-selection-azurerm-vs-azapi).
 
