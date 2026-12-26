@@ -3,7 +3,7 @@
 The part that stays up when everything else is destroyed. Run it once, by hand:
 
 ```shell
-./stack.sh bootstrap      # from the top folder
+make bootstrap      # from the top folder
 ```
 
 | File | What it makes |
@@ -23,7 +23,7 @@ environment's own rules are met: the job comes from `main`, and you approved it.
 
 **Check once, in the Databricks account console:** Security > Identity provider setup must have automatic identity
 management on. That is how Databricks learns who is in the admins group. It can take 40 minutes to notice
-a new member, so wait that long after the first `bootstrap` before the first `./stack.sh up`.
+a new member, so wait that long after the first `bootstrap` before the first `make deploy WHAT=all`.
 If `databricks/` still fails with a permission error, run it again a few minutes later.
 
 **If you sign in with a personal Microsoft account,** Databricks may know you under two usernames: your e-mail
@@ -40,8 +40,8 @@ IDs that do not belong in a public repo are in `terraform.tfvars` files, which G
 in the state storage, and save again whenever you change one:
 
 ```shell
-./stack.sh settings save       # copies every terraform.tfvars that exists
-./stack.sh settings restore    # on a new computer; never replaces a file that is already there
+make settings-save       # copies every terraform.tfvars that exists
+make settings-restore    # on a new computer; never replaces a file that is already there
 ```
 
 Only you can read them; the pipeline cannot. They are for IDs, not for passwords or keys.
@@ -49,11 +49,11 @@ Only you can read them; the pipeline cannot. They are for IDs, not for passwords
 ## Renaming the repo
 
 GitHub puts the repo's name in its token. After a rename, change `github_repo` in
-`settings.json` and run `./stack.sh bootstrap`, or the pipeline cannot sign in.
+`settings.json` and run `make bootstrap`, or the pipeline cannot sign in.
 
 ## Removing it too
 
-Only after `./stack.sh down`. It deletes every state file and the saved settings, so anything still running would have
+Only after `make destroy WHAT=all`. It deletes every state file and the saved settings, so anything still running would have
 to be cleaned up by hand.
 
 1. Delete the `prevent_destroy` block in `main.tf`.

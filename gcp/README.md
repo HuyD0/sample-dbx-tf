@@ -41,10 +41,10 @@ terraform plan -out=tfplan
 terraform apply tfplan
 ```
 
-Or, from the top folder: `./stack.sh up gcp`. State is kept in Azure, so it outlives the Google project.
+Or, from the top folder: `make deploy WHAT=gcp`. State is kept in Azure, so it outlives the Google project.
 
 If `azure_workloads` names an identity, that identity must exist first:
-`./stack.sh up ai-gateway-foundation gcp`.
+`make deploy WHAT="ai-gateway-foundation gcp"`.
 
 If Google refuses to create the project, which can happen on a personal account with no
 organization, create one in the console and set `existing_project_id`. The rest works the same.
@@ -52,8 +52,8 @@ organization, create one in the console and set `existing_project_id`. The rest 
 ## Destroy and rebuild
 
 ```shell
-./stack.sh down gcp      # from the top folder
-./stack.sh up gcp
+make destroy WHAT=gcp      # from the top folder
+make deploy WHAT=gcp
 ```
 
 - **The project ID changes every time.** Google never lets a deleted ID be used again. Apps read

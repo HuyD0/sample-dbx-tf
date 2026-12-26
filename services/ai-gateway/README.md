@@ -12,7 +12,7 @@ This folder is the code. What it runs on is Terraform, in two other folders:
 | [`ai-gateway/`](../../ai-gateway/README.md) | The container app, its settings, its table and its traces |
 | `services/ai-gateway/` | The code that runs in that container |
 
-Terraform makes the container app once. After that, a new version of the code goes live with `make deploy`,
+Terraform makes the container app once. After that, a new version of the code goes live with `make deploy WHAT=services/ai-gateway`,
 and Terraform leaves the image alone.
 
 ## Layout
@@ -29,11 +29,12 @@ and Terraform leaves the image alone.
 
 ## Commands
 
-Run them in this folder. They need Python 3.12 and, for the image, Docker.
+From the top folder. They need Python 3.12 and, for the image, Docker.
 
 ```shell
-make check     # the tests and the scrub, offline and without signing in
-make run       # the service at http://127.0.0.1:8080
+make check WHAT=services/ai-gateway     # the tests and the scrub, offline and without signing in
+make plan WHAT=services/ai-gateway      # what is live, and what a deploy would put there
+make -C services/ai-gateway run       # the service at http://127.0.0.1:8080
 curl -i http://127.0.0.1:8080/healthz     # 204
 ```
 

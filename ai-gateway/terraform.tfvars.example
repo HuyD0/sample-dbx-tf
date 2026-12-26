@@ -1,4 +1,4 @@
-# Copy to terraform.tfvars, which Git ignores, and fill in. Then: ./stack.sh settings save
+# Copy to terraform.tfvars, which Git ignores, and fill in. Then: make settings-save
 
 # From: az account show
 subscription_id = "00000000-0000-0000-0000-000000000000"

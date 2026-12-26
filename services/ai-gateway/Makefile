@@ -1,8 +1,10 @@
-# Run these in this folder. GitHub runs "make check" on every pull request; it cannot deploy.
+# The usual way in is the Makefile in the top folder: make check WHAT=services/ai-gateway, and so on.
+# The commands only this service has, such as "make run", are run in this folder.
 #
 #   make check     the tests and the scrub
 #   make run       the service on this machine
 #   make image     build the container image for the server's processor type
+#   make plan      what is live, and what a deploy would put there
 #   make deploy    put the newest commit on GitHub's main live (asks first)
 #   make rollback  go back to an earlier build (asks first)
 #   make probe     run one of the small proofs against a deployed copy (service/README.md)
@@ -28,13 +30,14 @@ NAME        ?=
 # Optional query string, for example PROBE_QUERY=audience=openai
 PROBE_QUERY ?=
 
-.PHONY: help check test scrub run image probe deploy rollback clean
+.PHONY: help check test scrub run image probe plan deploy rollback clean
 
 help:
 	@echo "make check                              tests + scrub"
 	@echo "make run                                serve on http://127.0.0.1:$(PORT)"
 	@echo "make image IMAGE=... TAG=...            docker build for linux/amd64 (no push)"
 	@echo "make probe GATEWAY_URL=... NAME=...     POST /probe/<name>; needs PROBE_TOKEN in the environment"
+	@echo "make plan                               what is live, and what a deploy would put there"
 	@echo "make deploy                             put GitHub's main live; asks first (docs/DEPLOY.md)"
 	@echo "make rollback TO=<commit>               go back to an earlier build; asks first"
 
@@ -74,6 +77,9 @@ probe:
 			"$(GATEWAY_URL)/probe/$(NAME)$(if $(PROBE_QUERY),?$(PROBE_QUERY))"
 
 # Settings come from .env.deploy, which Git ignores.
+plan:
+	@tools/deploy.sh plan
+
 deploy:
 	@tools/deploy.sh deploy
 

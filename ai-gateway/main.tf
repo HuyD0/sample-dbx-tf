@@ -78,8 +78,8 @@ data "terraform_remote_state" "databricks" {
 }
 
 # The environment moved to the foundation, because the gateway's address comes from it. This makes
-# Terraform forget it here without deleting it. Only `up` works that way: `down` would still delete it.
-# So after moving an existing environment, run `up` here before any `down`.
+# Terraform forget it here without deleting it. Only a deploy works that way: a destroy would still delete it.
+# So after moving an existing environment, deploy here before any destroy.
 removed {
   from = azapi_resource.environment
 

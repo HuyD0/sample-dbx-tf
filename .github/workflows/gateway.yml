@@ -36,4 +36,4 @@ jobs:
         with:
           terraform_version: "1.9.8"
           terraform_wrapper: false
-      - run: ./stack.sh deploy databricks-gateway
+      - run: make deploy WHAT=databricks-gateway

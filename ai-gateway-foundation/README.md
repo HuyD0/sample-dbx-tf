@@ -11,7 +11,7 @@ Who the personal AI gateway is, and its address. Built once and then left alone.
 
 ```shell
 cp ai-gateway-foundation/terraform.tfvars.example ai-gateway-foundation/terraform.tfvars    # then fill it in
-./stack.sh up ai-gateway-foundation
+make deploy WHAT=ai-gateway-foundation
 terraform -chdir=ai-gateway-foundation output
 ```
 
@@ -19,7 +19,7 @@ You need Owner or Contributor on the subscription, and the right to register app
 
 Next: [the console steps](../docs/ai-gateway/CONSOLE-STEPS.md), then `ai-gateway/`.
 
-**Destroying it.** `./stack.sh down` leaves this folder alone. To remove it, name it:
-`./stack.sh down ai-gateway-foundation`, after `ai-gateway`. Both labs then refuse the gateway
+**Destroying it.** `make destroy WHAT=all` leaves this folder alone. To remove it, name it:
+`make destroy WHAT=ai-gateway-foundation`, after `ai-gateway`. Both labs then refuse the gateway
 until you build it again and redo the console steps with the new values. The address changes too, so every
 installed app needs a new version.

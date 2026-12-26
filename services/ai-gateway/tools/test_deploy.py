@@ -115,7 +115,7 @@ def test_deploy_checks_builds_and_switches_by_digest(world):
         "make check", "docker build", "docker run", "docker push", "docker buildx",
         f"live {IMAGE}@{NEW}",
     ]  # fmt: skip
-    assert f"make rollback TO={OLD}" in done.stdout
+    assert f"make rollback WHAT=services/ai-gateway TO={OLD}" in done.stdout
     assert f'image = "{IMAGE}@{NEW}"' in done.stdout
 
 
@@ -178,3 +178,19 @@ def test_rollback_refuses_what_it_cannot_use(world, to):
 def test_missing_settings_are_named(world):
     (world.repo / ".env.deploy").write_text("RESOURCE_GROUP=g\n")
     assert "AZURE_SUBSCRIPTION is not set" in world.run("deploy").stderr
+
+
+def test_plan_says_what_is_live_and_what_is_new_and_changes_nothing(world):
+    done = world.run("plan", answer="")
+    assert done.returncode == 0, done.stderr
+    commit = world.git("rev-parse", "--short=12", "HEAD")
+    assert f"New:   {commit}  first" in done.stdout
+    assert OLD in done.stdout
+    assert "does not name its commit" in done.stdout
+    assert world.log == []
+
+
+def test_plan_says_when_there_is_nothing_to_deploy(world):
+    world.run("deploy")
+    done = world.run("plan", answer="")
+    assert "Nothing to deploy." in done.stdout

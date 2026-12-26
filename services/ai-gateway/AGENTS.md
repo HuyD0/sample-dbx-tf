@@ -19,7 +19,7 @@ The repo is public. So is the image, and the code in it.
 ## Before handing work over
 
 ```
-make check
+make check WHAT=services/ai-gateway     # from the top folder
 ```
 
 It runs the tests and the scrub (`tools/scrub.py`), which fails on IDs, e-mail addresses, home paths and key-shaped text. If the scrub flags a value that is public and the same for everyone, add it to `tools/scrub-allow.txt` with the reason. Do not add anything of the owner's there.

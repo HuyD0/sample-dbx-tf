@@ -11,7 +11,7 @@ One Foundry account for the environment, in its own resource group,
 | Budget | `budget-ai-platform-dev` | Emails at 50%, 80% and 100% of `monthly_budget`. It does not stop spending |
 
 ```shell
-./stack.sh up foundry      # from the top folder
+make deploy WHAT=foundry   # from the top folder
 ```
 
 **Apps call the model through the Databricks AI gateway**, not here. Only the gateway's managed

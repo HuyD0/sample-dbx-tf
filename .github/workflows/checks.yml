@@ -1,5 +1,5 @@
-# Offline checks for every folder. Nothing here can sign in to a cloud, so it is safe to run on
-# any pull request, whoever sent it.
+# Picks the folders a pull request changes and runs "make check" on each. What a check does is in the
+# Makefile. Nothing here can sign in to a cloud, so it is safe to run on any pull request, whoever sent it.
 name: checks
 
 on:
@@ -11,53 +11,67 @@ permissions:
   contents: read
 
 jobs:
-  terraform:
+  # A merge to main checks every folder, in case picking them ever misses one.
+  changes:
     runs-on: ubuntu-24.04
-    strategy:
-      fail-fast: false
-      matrix:
-        folder: [bootstrap, azure, foundry, databricks, databricks-gateway, ai-gateway-foundation, ai-gateway, gcp]
-    defaults:
-      run:
-        working-directory: ${{ matrix.folder }}
+    outputs:
+      folders: ${{ steps.pick.outputs.folders }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+          fetch-depth: 2 # a pull request is checked out merged; the commit before it is main
+      - id: pick
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
+        run: |
+          folders="$(tools/changed-folders.sh "$BASE")"
+          echo "folders=$folders" | tee -a "$GITHUB_OUTPUT"
+
+  check:
+    needs: changes
+    if: needs.changes.outputs.folders != '[]'
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        folder: ${{ fromJSON(needs.changes.outputs.folders) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: ${{ !startsWith(matrix.folder, 'services/') }}
+        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
         with:
           terraform_version: "1.9.8"
-      - run: terraform fmt -check -recursive
-      - run: terraform init -backend=false -input=false -lockfile=readonly
-      - run: terraform validate
-      - run: terraform test
+      - if: startsWith(matrix.folder, 'services/')
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: make check WHAT="$FOLDER"
+        env:
+          FOLDER: ${{ matrix.folder }}
 
+  # Quick, and they guard the commands everything else uses, so they always run.
   scripts:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: shellcheck stack.sh tests/stack-test.sh services/ai-gateway/tools/deploy.sh
-      - run: tests/stack-test.sh
-
-  gateway-service:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
-      - run: make -C services/ai-gateway check
+      - run: make check WHAT=scripts
 
   # The one result main waits for (bootstrap/github.tf), so a new folder needs no change there.
   all-checks:
     if: always()
-    needs: [terraform, scripts, gateway-service]
+    needs: [changes, check, scripts]
     runs-on: ubuntu-24.04
     steps:
       - env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
-        run: test "$RESULTS" = "success success success"
+          ALWAYS: ${{ needs.changes.result }} ${{ needs.scripts.result }}
+          CHECK: ${{ needs.check.result }}
+          FOLDERS: ${{ needs.changes.outputs.folders }}
+        run: |
+          test "$ALWAYS" = "success success"
+          # Skipped is fine only when there was nothing to check.
+          if [ "$FOLDERS" = "[]" ]; then test "$CHECK" = skipped; else test "$CHECK" = success; fi
