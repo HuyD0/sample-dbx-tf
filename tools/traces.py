@@ -94,10 +94,13 @@ def host() -> str:
 
 
 def token() -> str:
-    done = subprocess.run(
-        ["az", "account", "get-access-token", "--resource", DATABRICKS, "--query", "accessToken", "-o", "tsv"],
-        capture_output=True, text=True,
-    )  # fmt: skip
+    try:
+        done = subprocess.run(
+            ["az", "account", "get-access-token", "--resource", DATABRICKS, "--query", "accessToken", "-o", "tsv"],
+            capture_output=True, text=True,
+        )  # fmt: skip
+    except OSError:
+        raise Stop("The Azure command line (az) is not installed, or not on the PATH.") from None
     if done.returncode or not done.stdout.strip():
         raise Stop("Not signed in to Azure. Run: az login")
     return done.stdout.strip()
@@ -250,7 +253,7 @@ def freshen() -> None:
     print("Looking for new traces (OFFLINE=1 skips this)...", file=sys.stderr)
     try:
         print(sync(everything=False), file=sys.stderr)
-    except (Stop, duckdb.Error) as error:
+    except (Stop, duckdb.Error, OSError) as error:
         if not COPY.exists():
             raise
         print(f"Could not check, so this is the last copy. {str(error).splitlines()[0]}", file=sys.stderr)
