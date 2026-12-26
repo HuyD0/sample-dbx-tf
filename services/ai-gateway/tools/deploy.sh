@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Put a build of the gateway live, or go back to an earlier one.
 #
-#   make deploy                  the newest commit on GitHub's main
-#   make rollback TO=<commit>    an earlier deployed commit, or TO=sha256:<digest>
+#   plan                 what is live, and what a deploy would put there
+#   deploy               the newest commit on GitHub's main
+#   rollback <commit>    an earlier deployed commit, or sha256:<digest>
 #
-# Both say what will change and wait for you to type 'yes'. How it works: docs/DEPLOY.md
+# Called by make, from the top folder. The last two wait for you to type 'yes'. How it works: docs/DEPLOY.md
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -80,7 +81,23 @@ switch_to() { app update --image "$1" --output none; }
 
 # Terraform uses the image in its settings only when it makes the app, so a rebuild would bring back an old one.
 remind() {
-  printf '\nSo that a rebuild uses this build too, set this in ai-gateway/terraform.tfvars,\nthen run ./stack.sh settings save, both in the top folder:\n\n  image = "%s"\n' "$1"
+  printf '\nSo that a rebuild uses this build too, set this in ai-gateway/terraform.tfvars,\nthen run make settings-save, both in the top folder:\n\n  image = "%s"\n' "$1"
+}
+
+plan() {
+  local commit code build
+  git fetch --quiet origin main || fail "Could not reach GitHub."
+  commit="$(git rev-parse --short=12 origin/main)"
+  read_live
+  read -r code build <<<"$(health)" || true
+  echo "Live:  ${build:-a build that does not name its commit}, health check ${code:-not answered}"
+  echo "       $live_image"
+  echo "New:   $commit  $(git log -1 --format=%s origin/main)"
+  if [ "$build" = "$commit" ]; then echo "Nothing to deploy."; return; fi
+  if [ -n "$build" ] && git cat-file -e "$build^{commit}" 2>/dev/null; then
+    echo "Changes to the code in between:"
+    git log --format='  %h %s' "$build..origin/main" -- service
+  fi
 }
 
 deploy() {
@@ -111,7 +128,7 @@ deploy() {
 
   docker push --quiet "$GATEWAY_IMAGE:$commit" >/dev/null
   image="$GATEWAY_IMAGE@$(digest_of "$commit")"
-  echo "To undo this later: make rollback TO=${previous##*@}"
+  echo "To undo this later: make rollback WHAT=services/ai-gateway TO=${previous##*@}"
 
   if switch_to "$image" && answers "$commit"; then
     say "Live: $commit"
@@ -121,13 +138,13 @@ deploy() {
 
   say "The new build did not answer as it should. Putting the old one back."
   if switch_to "$previous" && answers "${was:-unnamed}" old-ok; then fail "Deploy failed. The old build is live again."; fi
-  fail "Deploy failed, and the old build does not answer either. Try: make rollback TO=${previous##*@}"
+  fail "Deploy failed, and the old build does not answer either. Try: make rollback WHAT=services/ai-gateway TO=${previous##*@}"
 }
 
 rollback() {
   local to="$1" commit="" image
   case "$to" in
-    "") fail "Say which one: make rollback TO=<commit>" ;;
+    "") fail "Say which one: make rollback WHAT=services/ai-gateway TO=<commit>" ;;
     sha256:*) [[ "$to" =~ ^sha256:[0-9a-f]{64}$ ]] || fail "That is not a whole digest."; image="$GATEWAY_IMAGE@$to" ;;
     *) [[ "$to" =~ ^[0-9a-f]{7,40}$ ]] || fail "TO must be a commit or sha256:<digest>."
        commit="$to"
@@ -147,7 +164,8 @@ rollback() {
 }
 
 case "${1:-}" in
+  plan)     load_settings; plan ;;
   deploy)   load_settings; deploy ;;
   rollback) load_settings; rollback "${2:-}" ;;
-  *)        sed -n '2,7s/^# \{0,1\}//p' "tools/deploy.sh"; exit 2 ;;
+  *)        sed -n '2,8s/^# \{0,1\}//p' "tools/deploy.sh"; exit 2 ;;
 esac

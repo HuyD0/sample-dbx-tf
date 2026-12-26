@@ -9,7 +9,7 @@ new object ID.
 ## Before you start
 
 ```shell
-./stack.sh up ai-gateway-foundation
+make deploy WHAT=ai-gateway-foundation
 terraform -chdir=ai-gateway-foundation output
 ```
 
@@ -87,7 +87,7 @@ Put the IDs in `ai-gateway/terraform.tfvars`, which Git ignores:
 The Claude model is in [`ai-gateway/models.auto.tfvars`](../../ai-gateway/models.auto.tfvars), which is committed.
 
 ```shell
-./stack.sh up ai-gateway
+make deploy WHAT=ai-gateway
 ```
 
 ## Check it worked

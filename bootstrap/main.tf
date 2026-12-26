@@ -55,7 +55,7 @@ resource "azurerm_storage_container" "pipeline_state" {
   container_access_type = "private"
 }
 
-# Copies of the terraform.tfvars files, which Git ignores: './stack.sh settings save'.
+# Copies of the terraform.tfvars files, which Git ignores: 'make settings-save'.
 # Apart from the state, so that the pipeline cannot read them.
 resource "azurerm_storage_container" "settings" {
   name                  = "settings"

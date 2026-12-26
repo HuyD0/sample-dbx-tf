@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Build or destroy everything, in the right order.
+# Build or destroy everything, in the right order. The usual way in is make, which calls this:
+# "make deploy" is up, "make destroy" is down. See: make help
 #
 #   ./stack.sh bootstrap       once: state storage, the pipeline's identity, GitHub's settings
 #   ./stack.sh plan            what 'up' would change, without changing it
@@ -152,11 +153,11 @@ down() {
   local folder reversed="" later
   for folder in "$@"; do reversed="$folder $reversed"; done
   for folder in $reversed; do
-    if [ "$folder" = "$KEPT" ] && [ -z "$named" ]; then say "$folder: kept. To remove it: ./stack.sh down $folder"; continue; fi
+    if [ "$folder" = "$KEPT" ] && [ -z "$named" ]; then say "$folder: kept. To remove it: make destroy WHAT=$folder"; continue; fi
     say "$folder"
     # gcp/ looks the kept identity up by name, and could not even be destroyed without it.
     for later in $(built_on "$folder") $([ "$folder" != "$KEPT" ] || echo gcp); do
-      if built "$later"; then fail "$later is built on $folder. Destroy it first: ./stack.sh down $later"; fi
+      if built "$later"; then fail "$later is built on $folder. Destroy it first: make destroy WHAT=$later"; fi
     done
     if ! built "$folder"; then echo "Nothing to destroy."; continue; fi
     if ! wanted "$folder"; then fail "$folder has resources, but $folder/terraform.tfvars is missing."; fi
@@ -223,5 +224,5 @@ case "$command" in
   up)        check_sign_in; up $chosen ;;
   deploy)    check_sign_in; deploy $chosen ;;
   down)      check_sign_in; down $chosen ;;
-  *)         sed -n '2,15s/^# \{0,1\}//p' stack.sh; exit 2 ;;
+  *)         sed -n '2,16s/^# \{0,1\}//p' stack.sh; exit 2 ;;
 esac

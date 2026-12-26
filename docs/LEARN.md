@@ -6,7 +6,7 @@ has you edit one local file and undo it. Read [how it fits together](ARCHITECTUR
 
 Run commands from the repo's top folder, with Terraform 1.9 or newer installed. The real plans work only for
 someone with access to this repo's own Azure subscription: sign in with `az login`, then get the ignored
-settings files with `./stack.sh settings restore`. Everyone else can read the code and run the tests in
+settings files with `make settings-restore`. Everyone else can read the code and run the tests in
 stop 7, which need no account.
 
 ## 1. Terraform in one loop
@@ -17,7 +17,7 @@ before), and what is really in the cloud. The difference is the **plan**. Applyi
 A second plan straight after an apply should say `no changes`. If it does not, something is not described
 correctly. That check found the problem in stop 3.
 
-**Try:** `./stack.sh plan azure`. The signs are `+` create, `~` change in place, `-` delete.
+**Try:** `make plan WHAT=azure`. The signs are `+` create, `~` change in place, `-` delete.
 A `-/+` or `+/-` is a replacement: the old one goes, with its data.
 
 **Look at:** [`azure/main.tf`](../azure/main.tf). Read the `azurerm_storage_account` block. With access, you can find that
@@ -29,7 +29,7 @@ Each folder has its own state. A later folder reads an earlier one's outputs ins
 
 **Look at:** `workspace_host` in `databricks/outputs.tf`, then `DATABRICKS_HOST` in
 [`ai-gateway/main.tf`](../ai-gateway/main.tf). Nobody typed that address. When the workspace is rebuilt and
-gets a new one, the next `up` passes it on.
+gets a new one, the next `make deploy` passes it on.
 
 **Try:** read `built_on` in [`stack.sh`](../stack.sh). It is why you cannot destroy a folder another one still needs.
 
@@ -142,7 +142,7 @@ terraform test
 ```
 
 Then change `maxReplicas` to 5 in `main.tf`, run the test again, read the failure (its last line is the promise you broke), and undo it. Afterwards
-`./stack.sh` connects the folder to its real state again by itself.
+`make plan` connects the folder to its real state again by itself.
 
 ## 8. Secrets and state
 
@@ -155,7 +155,7 @@ folder needs them. The labs' IDs stay in ignored `terraform.tfvars` files, becau
 
 ## Check yourself
 
-1. Why does `ai-gateway-foundation/` survive `./stack.sh down`?
+1. Why does `ai-gateway-foundation/` survive `make destroy WHAT=all`?
 2. A plan shows `-/+` on a storage account. What happens to the data?
 3. Why can a stranger's pull request not reach the cloud?
 4. When would you pick `azapi` over `azurerm`?

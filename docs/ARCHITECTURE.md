@@ -73,7 +73,7 @@ for Azure Databricks.
 flowchart LR
   PR["Pull request"] --> CH["checks<br/>offline, no sign-in"] --> M["merge to main"]
   M -- "databricks-gateway/ changed" --> A1{"You approve"} --> GW["gateway workflow<br/>can change the gateway only"]
-  M -- "any other folder" --> ST["you, with ./stack.sh<br/>plan, then up"]
+  M -- "any other folder" --> ST["you, with make<br/>plan, then deploy"]
   GW --> C["Azure and Databricks"]
   ST --> C
 ```

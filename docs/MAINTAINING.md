@@ -5,16 +5,16 @@ copy of `main` and run the command.
 
 | I want to | Change | Then run |
 |---|---|---|
-| Put a new version of the personal AI gateway's code live | The code in [`services/ai-gateway/`](../services/ai-gateway/README.md), in a pull request | `make deploy` in that folder |
-| Change which model answers a phone feature | [`ai-gateway/models.auto.tfvars`](../ai-gateway/models.auto.tfvars), see [below](#changing-a-model) | `./stack.sh up ai-gateway` |
-| Trace another app behind the personal AI gateway | Add it to `traced_apps` in `ai-gateway/terraform.tfvars` | `./stack.sh up ai-gateway` |
-| Move a model service to a newer model | `model` on its line in `gateway.auto.tfvars`. For a Foundry model, add it to `models` in [`foundry/variables.tf`](../foundry/variables.tf) first | `./stack.sh up foundry databricks` if Foundry changed. The gateway deploys itself on merge |
+| Put a new version of the personal AI gateway's code live | The code in [`services/ai-gateway/`](../services/ai-gateway/README.md), in a pull request | `make deploy WHAT=services/ai-gateway` |
+| Change which model answers a phone feature | [`ai-gateway/models.auto.tfvars`](../ai-gateway/models.auto.tfvars), see [below](#changing-a-model) | `make deploy WHAT=ai-gateway` |
+| Trace another app behind the personal AI gateway | Add it to `traced_apps` in `ai-gateway/terraform.tfvars` | `make deploy WHAT=ai-gateway` |
+| Move a model service to a newer model | `model` on its line in `gateway.auto.tfvars`. For a Foundry model, add it to `models` in [`foundry/variables.tf`](../foundry/variables.tf) first | `make deploy WHAT="foundry databricks"` if Foundry changed. The gateway deploys itself on merge |
 | Add a model service | A new line in `gateway.auto.tfvars`, named after the model's family | A pull request |
 | Change how many requests an app may make | `requests_per_minute` in `gateway.auto.tfvars` | A pull request |
-| Add an admin | `admins` in `bootstrap/terraform.tfvars`, which Git ignores because names do not belong in a public repo | `./stack.sh bootstrap` |
-| Change a tag, the region or the environment name | [`settings.json`](../settings.json) | `./stack.sh up`. A new region or name rebuilds everything |
-| Change the monthly budget | `monthly_budget` in `foundry/`, `monthly_budget` in `gcp/terraform.tfvars` | `./stack.sh up foundry gcp` |
-| Rename the GitHub repo | `github_repo` in `settings.json`, after renaming on GitHub | `./stack.sh bootstrap` |
+| Add an admin | `admins` in `bootstrap/terraform.tfvars`, which Git ignores because names do not belong in a public repo | `make bootstrap` |
+| Change a tag, the region or the environment name | [`settings.json`](../settings.json) | `make deploy WHAT=all`. A new region or name rebuilds everything |
+| Change the monthly budget | `monthly_budget` in `foundry/`, `monthly_budget` in `gcp/terraform.tfvars` | `make deploy WHAT="foundry gcp"` |
+| Rename the GitHub repo | `github_repo` in `settings.json`, after renaming on GitHub | `make bootstrap` |
 | Use newer provider versions | In the folder: `terraform init -upgrade`, then `terraform providers lock -platform=linux_amd64 -platform=darwin_arm64 -platform=windows_amd64` | The checks |
 
 ## Adding a provider to the gateway
@@ -31,7 +31,7 @@ copy of `main` and run the command.
 2. Read what you need from earlier folders with `terraform_remote_state`. Do not copy values.
 3. Take names and tags from `settings.json`, following the table in the top README.
 4. Add the folder to `FOLDERS` in `stack.sh`, in build order, and to `built_on` if a later folder reads it.
-5. Add it to the list in `.github/workflows/checks.yml`, with a README and a test.
+5. Give it a README and a test. `make` and the `checks` workflow find it by its `versions.tf`.
 
 ## Rules that keep it easy to maintain
 
@@ -45,10 +45,8 @@ copy of `main` and run the command.
 ## Checks
 
 ```shell
-terraform fmt -check -recursive
-(cd <folder> && terraform init -backend=false && terraform validate && terraform test)
-tests/stack-test.sh
-make -C services/ai-gateway check
+make check                  # everything
+make check WHAT=<folder>    # one folder
 ```
 
 They need no sign-in and create nothing.
@@ -60,13 +58,14 @@ change needs no new app.
 
 1. If the model is new to the gateway, add its price in
    [`prices.py`](../services/ai-gateway/service/prices.py) from the lab's pricing page, merge it and run
-   `make deploy`. The gateway refuses a model without a price, so this comes first.
+   `make deploy WHAT=services/ai-gateway`. The gateway refuses a model without a price, so this comes first.
 2. Try it on one feature: a line in `by_feature`, in a pull request. Say why, with the test scores once there are any.
-3. `./stack.sh up ai-gateway`, then use that feature on a phone.
+3. `make deploy WHAT=ai-gateway`, then use that feature on a phone.
 4. To go back, undo the line and run the same command.
 
 ## Adding a service
 
-Code goes in `services/<name>/`, with its own README, tests and `make check`, and a job in
-`.github/workflows/checks.yml`. What it runs on goes in a Terraform folder at the top. An app with its own
+Code goes in `services/<name>/`, with its own README, tests and a Makefile that has `check`, `plan`, `deploy` and
+`rollback`. The top Makefile and the `checks` workflow find it by that file. If its tests read a file in another folder,
+add that file to [`changed-folders.sh`](../tools/changed-folders.sh). What it runs on goes in a Terraform folder at the top. An app with its own
 releases keeps its own repo.

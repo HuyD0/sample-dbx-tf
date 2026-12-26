@@ -19,7 +19,7 @@ These folders are infrastructure only. Code that runs on it is kept apart:
 
 | Folder | What it is | Goes live with |
 |---|---|---|
-| [`services/ai-gateway/`](services/ai-gateway/README.md) | The program inside the personal AI gateway's container | `make deploy` in that folder, from your machine |
+| [`services/ai-gateway/`](services/ai-gateway/README.md) | The program inside the personal AI gateway's container | `make deploy WHAT=services/ai-gateway`, from your machine |
 
 The apps are not here. BotLane, BotLane Play and Daily Drill each have a repo of their own, and an app's own
 infrastructure stays in that repo, under `infra/`.
@@ -31,6 +31,21 @@ Want to learn from it? Take the [guided tour](docs/LEARN.md): Terraform, sign-in
 
 Every folder except `gcp/` has been built. What has not been proven yet is listed in [`DECISIONS.md`](docs/DECISIONS.md#not-proven-yet).
 
+## One set of commands
+
+The same verbs work for every folder. `WHAT` says which one, and `make help` lists them.
+
+| Command | Infrastructure, such as `WHAT=azure` | Code, such as `WHAT=services/ai-gateway` |
+|---|---|---|
+| `make check` | Format, validity and tests, offline | Tests and a scan for private details, offline |
+| `make plan` | What a deploy would change | What is live, and what a deploy would put there |
+| `make deploy` | Applies it, after you type `yes` | Builds it and makes it live, after you type `yes` |
+| `make rollback` | None: undo the commit and deploy again | Goes back to the build in `TO=<commit>` |
+| `make destroy` | Removes it, after you type `yes` | None: destroy what it runs on |
+
+GitHub runs these same commands, so a workflow says when and for which folder, and the `Makefile` says what
+happens. [`stack.sh`](stack.sh) does the work for infrastructure.
+
 ## Build, destroy, rebuild
 
 You need Terraform 1.9 or newer, the Azure, Databricks and GitHub CLIs, and Python 3. You must be Owner of
@@ -39,42 +54,42 @@ GitHub repo, which must already have the name in `settings.json`.
 
 ```shell
 az login && gh auth login
-./stack.sh bootstrap     # once
-./stack.sh plan          # what would change, without changing it
-./stack.sh up            # everything, in order
-./stack.sh down          # everything, in reverse; bootstrap stays
-./stack.sh up gcp        # only the folders you name
+make bootstrap            # once
+make plan                 # what would change, without changing it
+make deploy WHAT=all      # everything, in order
+make destroy WHAT=all     # everything, in reverse; bootstrap stays
+make deploy WHAT=gcp      # only the folder you name
 ```
 
 Terraform shows its plan at every folder and waits for you to type `yes`. If a step fails, fix
 the cause and run the same command again.
 
-- **`down` deletes all data** in the workspace, its catalog, Foundry and the Google project. Do not
+- **`make destroy` deletes all data** in the workspace, its catalog, Foundry and the Google project. Do not
   keep the only copy of anything there.
 - That includes Daily Drill's progress, prompts and traces. Its progress cannot be recreated: export it first.
   See [after a rebuild](databricks/README.md#daily-drill-after-a-rebuild).
 - `ai-gateway-foundation/`, `ai-gateway/` and `gcp/` are skipped until their `terraform.tfvars` exists.
-- `./stack.sh settings save` copies those files to the state storage, and `settings restore` gets them back.
-- `down` leaves `ai-gateway-foundation/` alone. Rebuilding it would break the gateway's sign-in to Anthropic and OpenAI.
-- **The workspace gets a new address on every rebuild.** Daily Drill must be given the new one, and `./stack.sh up ai-gateway` gives it to the gateway:
+- `make settings-save` copies those files to the state storage, and `make settings-restore` gets them back.
+- `make destroy WHAT=all` leaves `ai-gateway-foundation/` alone. Rebuilding it would break the gateway's sign-in to Anthropic and OpenAI.
+- **The workspace gets a new address on every rebuild.** Daily Drill must be given the new one, and `make deploy WHAT=ai-gateway` gives it to the gateway:
   `terraform -chdir=databricks output -raw workspace_host`
 - While things are down, the `gateway` workflow fails. That is expected.
 
 ## Deploying from GitHub
 
 After `bootstrap`, GitHub Actions deploys the model services. Everything else you build from your own machine
-with `./stack.sh`. No passwords or keys are stored: Azure and Databricks trust GitHub's own token, only for
+with `make`. No passwords or keys are stored: Azure and Databricks trust GitHub's own token, only for
 this repo, and only after you approve the job.
 
 | Workflow | Runs | Can sign in to a cloud? |
 |---|---|---|
-| `checks` | On every pull request and on `main` | **No.** Offline tests only, so a pull request from a stranger is harmless |
+| `checks` | On every pull request, for the folders it changes. On `main`, for all of them | **No.** Offline tests only, so a pull request from a stranger is harmless |
 | `gateway` | When a change to `databricks-gateway/` is merged | Yes, after approval, as an identity that can change only the gateway |
 
 1. Open a pull request. `main` accepts only pull requests whose checks passed.
 2. Merge it.
 3. If it changed `databricks-gateway/`, approve the `gateway` job. For any other folder, update your copy of
-   `main` and run `./stack.sh plan`, then `./stack.sh up` with the folder's name.
+   `main` and run `make plan`, then `make deploy` with the folder's name.
 
 This repo is public, so its logs are too: they show the names of things that change, not their IDs or values.
 The `gateway` workflow refuses to delete or replace anything.
@@ -184,12 +199,11 @@ Do not put secrets in Terraform state: the gateway pipeline can read it.
 
 ## Checks
 
-The `checks` workflow runs these without signing in to anything:
-
 ```shell
-terraform fmt -check -recursive
-terraform init -backend=false && terraform validate && terraform test    # in each folder
-shellcheck stack.sh tests/stack-test.sh services/ai-gateway/tools/deploy.sh
-tests/stack-test.sh
-make -C services/ai-gateway check
+make check                  # everything
+make check WHAT=azure       # one folder
+make check WHAT=scripts     # shellcheck, and the tests of stack.sh and the Makefile
 ```
+
+They sign in to nothing and need Terraform, Python 3.12 and Docker. The `checks` workflow runs them for the folders
+a pull request changes. A change to something shared, such as `settings.json`, checks every folder.

@@ -1,17 +1,18 @@
 # Putting a new version live
 
-Run these in `services/ai-gateway/`. For a change to the settings or limits, use `./stack.sh up ai-gateway` instead.
+From the top folder. For a change to the settings, limits or models, use `make deploy WHAT=ai-gateway` instead.
 
 ```
-make deploy                  # the newest commit on GitHub's main
-make rollback TO=<commit>    # an earlier one, or TO=sha256:<digest>
+make plan WHAT=services/ai-gateway                    # what is live, and what a deploy would put there
+make deploy WHAT=services/ai-gateway                  # the newest commit on GitHub's main
+make rollback WHAT=services/ai-gateway TO=<commit>    # an earlier one, or TO=sha256:<digest>
 ```
 
-Both show what will change and wait for you to type `yes`.
+The last two show what will change and wait for you to type `yes`.
 
 ## Once, on a new Mac
 
-1. `cp .env.deploy.example .env.deploy` and fill it in. Git ignores that file.
+1. In `services/ai-gateway/`: `cp .env.deploy.example .env.deploy` and fill it in. Git ignores that file.
 2. `az login`, and `docker login ghcr.io` with a GitHub token that may write packages.
 3. Have Docker running.
 

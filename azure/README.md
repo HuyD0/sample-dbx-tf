@@ -8,8 +8,8 @@ for its data.
 | `main.tf` | Resource group, storage, the workspace and the identity that links them |
 
 ```shell
-./stack.sh up azure      # from the top folder
-./stack.sh down          # destroys the folders that depend on it first
+make deploy WHAT=azure   # from the top folder
+make destroy WHAT=all    # destroys the folders that depend on it first
 ```
 
 - **Serverless workspace.** No virtual network and no NAT gateway, so nothing is billed for compute
@@ -20,4 +20,4 @@ for its data.
   Some people report it can stay listed even so. If you see an old one greyed out, a metastore admin can
   remove it with `databricks catalogs delete <name> --force`.
 - **Serving endpoints keep billing for 7 days** after a workspace is deleted. If you made model
-  serving or AI Search endpoints by hand, delete them before `down`.
+  serving or AI Search endpoints by hand, delete them before `make destroy`.

@@ -8,7 +8,7 @@ What every use of the workspace needs. Built after `azure/` and `foundry/`, from
 | `access.tf` | Groups, their permissions, and the gateway's credential for Foundry |
 
 ```shell
-./stack.sh up databricks      # from the top folder
+make deploy WHAT=databricks   # from the top folder
 ```
 
 Destroying it deletes the catalog and everything in it.
@@ -36,7 +36,7 @@ inference tables and unified tracing. Check both before sending an app with priv
 
 ## Daily Drill after a rebuild
 
-Its progress is in Lakebase, in this workspace, so export it **before** `./stack.sh down`. Take the
+Its progress is in Lakebase, in this workspace, so export it **before** `make destroy WHAT=all`. Take the
 connection string from **Lakebase > Connect**, and keep the file out of every repo:
 
 ```shell
@@ -44,7 +44,7 @@ pg_dump -Fc --schema=drill --no-owner --no-privileges -d "<connection string>" -
 pg_restore -l drill.bak      # lists what was saved
 ```
 
-After `./stack.sh up`, from a fresh clone of the `langgraph` repo. A used clone keeps the old
+After `make deploy WHAT=all`, from a fresh clone of the `langgraph` repo. A used clone keeps the old
 workspace's settings, and they win over the ones you type:
 
 ```shell
