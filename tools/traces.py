@@ -26,6 +26,7 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -131,15 +132,21 @@ def copy(db: duckdb.DuckDBPyConnection, found: list[tuple[str, str]]) -> int:
     new = HOME / "traces.new.duckdb"
     new.unlink(missing_ok=True)
     db.execute(f"attach {text(str(new))} as copy (storage_version 'latest')")
-    rows = 0
-    for schema, table in found:
-        name = f"{quoted(schema)}.{quoted(table)}"
-        db.execute(f"create schema if not exists copy.{quoted(schema)}")
-        try:
-            db.execute(f"create table copy.{name} as from source.{name}")
-        except duckdb.Error as error:
-            raise Stop(f"{schema}.{table} could not be read: {str(error).splitlines()[0]}") from None
-        rows += db.execute(f"select count(*) from copy.{name}").fetchone()[0]
+    for schema in sorted({schema for schema, _ in found}):
+        db.execute(f"create schema copy.{quoted(schema)}")
+
+    def one(name: tuple[str, str]) -> int:
+        table = ".".join(quoted(part) for part in name)
+        with db.cursor() as own:
+            try:
+                own.execute(f"create table copy.{table} as from source.{table}")
+            except duckdb.Error as error:
+                raise Stop(f"{'.'.join(name)} could not be read: {str(error).splitlines()[0]}") from None
+            return own.execute(f"select count(*) from copy.{table}").fetchone()[0]
+
+    # Nearly all the time goes on waiting for Databricks, so several at once.
+    with ThreadPoolExecutor(4) as pool:
+        rows = sum(pool.map(one, found))
     spans = [f"from copy.{quoted(s)}.{quoted(t)}" for s, t in found if s == SCHEMAS[0] and t.endswith("_otel_spans")]
     if spans:
         db.execute("use copy")
