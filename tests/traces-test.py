@@ -118,6 +118,15 @@ class Traces(unittest.TestCase):
                 self.query("")
             sync.assert_called_once()
 
+    def test_a_query_works_when_az_is_not_installed(self):
+        traces.copy(source(), SPANS)
+        traces.os.utime(traces.CHECKED, (0, 0))
+        missing = mock.patch.object(traces.subprocess, "run", side_effect=FileNotFoundError("az"))
+        with missing, mock.patch.object(traces, "host", return_value=""):
+            self.assertIn("2", self.query("select count(*) as n from calls"))
+            with self.assertRaisesRegex(traces.Stop, "not installed"):
+                traces.sync()
+
     def test_a_second_sync_waits(self):
         order = []
 
