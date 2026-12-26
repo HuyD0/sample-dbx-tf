@@ -10,6 +10,6 @@ models = {
   #   my-app-capture = "openai/gpt-6-luna"
   #   my-app-plan    = "foundry/gpt-5.4-mini"
   by_feature = {
-    botlane-test = "openai/gpt-6-luna" # a first real answer from OpenAI: BotLane's Run checks, "Sort a reminder"
+    botlane-test = "foundry/gpt-5.4-mini" # a first real answer from Foundry: BotLane's Run checks, "Sort a reminder"
   }
 }
