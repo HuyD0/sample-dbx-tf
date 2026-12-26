@@ -26,18 +26,31 @@ variable "image" {
 }
 
 variable "anthropic" {
-  description = "What the Anthropic Console gave you (docs/ai-gateway/CONSOLE-STEPS.md), and the model to call."
+  description = "What the Anthropic Console gave you (docs/ai-gateway/CONSOLE-STEPS.md). The model is in models.auto.tfvars."
   type = object({
     organization_id    = string
     workspace_id       = string
     service_account_id = string
     federation_rule_id = string
-    model              = string
   })
 }
 
+variable "models" {
+  description = "Which Claude model answers. by_feature gives one name in apps' models another model than the default. Set in models.auto.tfvars, which is committed."
+  type = object({
+    default    = string
+    by_feature = optional(map(string), {})
+  })
+
+  # The service refuses all apps when a name here is not one an app asks for.
+  validation {
+    condition     = alltrue([for name in keys(var.models.by_feature) : contains(flatten([for app in var.apps : tolist(app.models)]), name)])
+    error_message = "Every name in by_feature must be in the models of one of the apps."
+  }
+}
+
 variable "openai" {
-  description = "What OpenAI's settings gave you (docs/ai-gateway/CONSOLE-STEPS.md), and the model to call."
+  description = "What OpenAI's settings gave you (docs/ai-gateway/CONSOLE-STEPS.md), and the model its test call uses."
   type = object({
     identity_provider_id = string
     service_account_id   = string

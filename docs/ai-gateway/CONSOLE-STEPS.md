@@ -82,7 +82,9 @@ Put the IDs in `ai-gateway/terraform.tfvars`, which Git ignores:
 |---|---|
 | `anthropic.organization_id`, `workspace_id`, `service_account_id`, `federation_rule_id` | Anthropic, step 5 |
 | `openai.identity_provider_id`, `service_account_id` | OpenAI, step 5 |
-| `anthropic.model`, `openai.model` | Each lab's pricing page. Model names change |
+| `openai.model` | OpenAI's pricing page, for the test call |
+
+The Claude model is in [`ai-gateway/models.auto.tfvars`](../../ai-gateway/models.auto.tfvars), which is committed.
 
 ```shell
 ./stack.sh up ai-gateway

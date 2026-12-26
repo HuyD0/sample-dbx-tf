@@ -17,13 +17,12 @@ apps = {
   my-app = { app_id = "TEAMID1234.com.example.my-app", models = ["my-app-ask"] }
 }
 
-# From docs/ai-gateway/CONSOLE-STEPS.md. Check each lab's pricing page before naming a model.
+# From docs/ai-gateway/CONSOLE-STEPS.md. The Claude model is not set here but in models.auto.tfvars.
 anthropic = {
   organization_id    = "..."
   workspace_id       = "..."
   service_account_id = "..."
   federation_rule_id = "..."
-  model              = "..."
 }
 
 openai = {

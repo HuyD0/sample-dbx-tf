@@ -74,7 +74,8 @@ variables {
   apps                  = {}
   limits                = {}
   spend_tables          = ["spend"]
-  anthropic             = { organization_id = "o", workspace_id = "w", service_account_id = "s", federation_rule_id = "r", model = "m" }
+  anthropic             = { organization_id = "o", workspace_id = "w", service_account_id = "s", federation_rule_id = "r" }
+  models                = { default = "m" }
   openai                = { identity_provider_id = "p", service_account_id = "s", model = "m" }
 }
 
@@ -134,6 +135,26 @@ run "apps_and_limits" {
     condition     = [local.environment.INSTALL_DAY_USD, local.environment.INSTALL_MONTH_USD, local.environment.APP_DAY_USD, local.environment.PROVIDER_MONTH_USD, local.environment.NEW_INSTALLS_PER_DAY] == ["0.5", "10", "5", "90", "20"]
     error_message = "Limits that are not set must keep their defaults."
   }
+}
+
+run "one_feature_on_another_model" {
+  variables {
+    apps   = { app-one = { app_id = "TEAMID1234.com.example.one", models = ["a", "b"] } }
+    models = { default = "m", by_feature = { b = "n" } }
+  }
+  assert {
+    condition     = local.environment.ANTHROPIC_MODEL == "m" && jsondecode(local.environment.GATEWAY_MODELS) == { b = "n" }
+    error_message = "One feature must be able to use another model while the rest keep the default."
+  }
+}
+
+run "refuses_a_model_for_a_feature_no_app_has" {
+  command = plan
+  variables {
+    apps   = { app-one = { app_id = "TEAMID1234.com.example.one", models = ["a"] } }
+    models = { default = "m", by_feature = { other = "n" } }
+  }
+  expect_failures = [var.models]
 }
 
 run "refuses_an_app_that_is_not_traced" {
