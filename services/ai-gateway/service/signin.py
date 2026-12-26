@@ -42,7 +42,11 @@ class Revoked(Exception):
 
 
 class NotSignedIn(Exception):
-    pass
+    """`reason` is for the log only. The phone is told the same thing every time."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
 
 
 class TooMany(Exception):
@@ -178,20 +182,22 @@ class SignIn:
         scheme, _, token = authorization.partition(" ")
         match = _TOKEN.fullmatch(token.strip())
         if scheme.lower() != "bearer" or match is None:
-            raise NotSignedIn
+            raise NotSignedIn("no_session")
         install, secret = match.groups()
         found = await self._store.get(PARTITION, install)
         if found is None:
-            raise NotSignedIn
+            raise NotSignedIn("unknown_install")
         held = str(found.row.get("token_hash") or "")
         if not hmac.compare_digest(held, _hash(secret)):
-            raise NotSignedIn
+            raise NotSignedIn("session_replaced")
         # Only the holder of a real token learns that the device is revoked.
         if found.row.get("revoked"):
             raise Revoked
         app = self._settings.apps.get(found.row["app"])
-        if app is None or int(found.row["token_expires"]) <= self._now().timestamp():
-            raise NotSignedIn
+        if app is None:
+            raise NotSignedIn("app_removed")
+        if int(found.row["token_expires"]) <= self._now().timestamp():
+            raise NotSignedIn("session_over")
         return Caller(app, install)
 
 

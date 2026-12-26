@@ -19,7 +19,7 @@ SHELLCHECK := koalaman/shellcheck:v0.12.0@sha256:58f379f5dc85dd049c9795f66706745
 # On GitHub nobody can type yes: the approval happened there. That way also refuses to delete anything.
 APPLY := $(if $(filter true,$(GITHUB_ACTIONS)),deploy,up)
 
-.PHONY: help folders check plan deploy rollback destroy bootstrap settings-save settings-restore named one-kind
+.PHONY: help folders check plan deploy rollback destroy logs bootstrap settings-save settings-restore named one-kind
 
 help:
 	@echo "make check    [WHAT=folder]            offline checks; without WHAT, all of them"
@@ -27,6 +27,7 @@ help:
 	@echo "make deploy    WHAT=folder             make it live; asks first"
 	@echo "make rollback  WHAT=service TO=commit  go back to an earlier build; asks first"
 	@echo "make destroy   WHAT=folder             remove infrastructure; asks first"
+	@echo "make logs     [ID=...] [SINCE=7d]      what went wrong in a service lately, or one request"
 	@echo
 	@echo "make bootstrap                         once: state storage and GitHub's settings"
 	@echo "make settings-save                     copy your ignored settings files to Azure"
@@ -79,6 +80,12 @@ rollback: named one-kind
 
 destroy: named one-kind
 	@$(if $(SERVICE),echo "A service has nothing of its own to destroy. Name the infrastructure it runs on." >&2; exit 2,./stack.sh down $(FOLDERS))
+
+# With one service there is nothing to choose.
+LOGS_OF := $(or $(SERVICE),$(if $(filter 1,$(words $(SERVICES))),$(SERVICES)))
+logs: one-kind
+	@test -n "$(LOGS_OF)" || { echo "Say which service: make logs WHAT=<one of: $(SERVICES)>" >&2; exit 2; }
+	@$(MAKE) --no-print-directory -C $(LOGS_OF) logs ID="$(ID)" SINCE="$(SINCE)" ALL="$(ALL)"
 
 bootstrap:
 	@./stack.sh bootstrap

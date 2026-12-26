@@ -65,7 +65,7 @@ change needs no new app.
 
 ## Adding a service
 
-Code goes in `services/<name>/`, with its own README, tests and a Makefile that has `check`, `plan`, `deploy` and
-`rollback`. The top Makefile and the `checks` workflow find it by that file. If its tests read a file in another folder,
+Code goes in `services/<name>/`, with its own README, tests and a Makefile that has `check`, `plan`, `deploy`,
+`rollback` and `logs`. The top Makefile and the `checks` workflow find it by that file. If its tests read a file in another folder,
 add that file to [`changed-folders.sh`](../tools/changed-folders.sh). What it runs on goes in a Terraform folder at the top. An app with its own
 releases keeps its own repo.

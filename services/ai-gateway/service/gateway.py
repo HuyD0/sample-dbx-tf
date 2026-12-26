@@ -75,12 +75,21 @@ def _log(event: str, **fields: Any) -> None:
 
 
 class Problem(Exception):
+    """An answer other than a good one. `reason` is a fixed word for the log. It is left out
+    where the failure already has a log line of its own. The phone never sees it."""
+
     def __init__(
-        self, status: int, kind: str, message: str, headers: dict[str, str] | None = None
+        self,
+        status: int,
+        kind: str,
+        message: str,
+        headers: dict[str, str] | None = None,
+        reason: str | None = None,
     ) -> None:
         super().__init__(message)
         self.status, self.kind, self.message = status, kind, message
         self.headers = headers or {}
+        self.reason = reason
 
 
 def _unavailable(message: str, status: int = 503) -> Problem:
@@ -120,6 +129,9 @@ class Gateway:
         self.sign_in_limit = signin.RateLimit(30, 3000, now)
         self.call_limit = signin.RateLimit(60, 20_000, now)
         self.install_limit = signin.RateLimit(60, 600, now)
+        # Anyone can be refused, so refusals must not fill the log: this many
+        # lines a minute for one reason, and for all of them.
+        self.refusal_lines = signin.RateLimit(10, 60, now)
         self.call_seconds = call_seconds
         self._tasks: set[asyncio.Task[Any]] = set()
         self._stop_at = float("inf")
@@ -172,26 +184,54 @@ class Gateway:
 
     # ------------------------------------------------------------ one call
 
-    async def model_call(self, request: Request, request_id: str) -> Response:
+    async def caller(self, request: Request) -> signin.Caller:
+        """Who is calling, once the request limits and the token are in order."""
         if not self.call_limit.allow(_address(request)):
-            raise _too_many()
-        began, began_ns = time.perf_counter(), time.time_ns()
-        deadline = asyncio.get_running_loop().time() + self.call_seconds
+            raise _too_many("address")
         try:
             caller = await self.signin.caller(request.headers.get("authorization", ""))
-        except signin.NotSignedIn:
-            raise Problem(401, "authentication_error", "the session is missing or over") from None
+        except signin.NotSignedIn as exc:
+            raise Problem(
+                401, "authentication_error", "the session is missing or over", reason=exc.reason
+            ) from None
+        request.state.app_name = caller.app.name
         if not self.install_limit.allow(caller.install):
-            raise _too_many()
+            raise _too_many("install")
+        return caller
+
+    def refused(self, request: Request, step: str, problem: Problem, request_id: str) -> None:
+        """One line for a request that was turned away before it became a call."""
+        if problem.reason is None or not self.refusal_lines.allow(problem.reason):
+            return
+        line = {
+            "request_id": request_id,
+            "step": step,
+            "reason": problem.reason,
+            "status": problem.status,
+            "app": getattr(request.state, "app_name", None),
+            "app_version": _app_version(request.headers.get("user-agent", "")),
+        }
+        _log("refused", **{name: value for name, value in line.items() if value is not None})
+
+    async def model_call(self, request: Request, request_id: str) -> Response:
+        began, began_ns = time.perf_counter(), time.time_ns()
+        deadline = asyncio.get_running_loop().time() + self.call_seconds
+        caller = await self.caller(request)
         raw = await _body(request, self.settings.max_body_bytes)
         try:
             checked = messages.check(raw, self.settings.max_output_tokens)
             if checked.logical not in caller.app.models:
-                raise Problem(404, "not_found_error", "this app has no model of that name")
+                raise Problem(
+                    404,
+                    "not_found_error",
+                    "this app has no model of that name",
+                    reason="model_not_allowed",
+                )
             model = self.settings.models[checked.logical]
             body, prompt_tokens = checked.ready(model)
         except messages.BadRequest as exc:
-            raise Problem(400, "invalid_request_error", str(exc)) from None
+            # Our own fixed words, never the caller's (messages.py).
+            raise Problem(400, "invalid_request_error", str(exc), reason=str(exc)) from None
         amount = prices.worst_case(model, prompt_tokens, checked.max_tokens)
 
         feature = request.headers.get("x-gateway-feature", "")
@@ -435,8 +475,10 @@ def _since(began: float) -> int:
     return round((time.perf_counter() - began) * 1000)
 
 
-def _too_many() -> Problem:
-    return Problem(429, "rate_limit_error", "too many requests", {"Retry-After": "60"})
+def _too_many(who: str) -> Problem:
+    return Problem(
+        429, "rate_limit_error", "too many requests", {"Retry-After": "60"}, f"too_many_{who}"
+    )
 
 
 def _address(request: Request) -> str:
@@ -459,9 +501,13 @@ async def _body(request: Request, limit: int) -> bytes:
             async for piece in request.stream():
                 body += piece
                 if len(body) > limit:
-                    raise Problem(413, "request_too_large", "the request is too large")
+                    raise Problem(
+                        413, "request_too_large", "the request is too large", reason="too_large"
+                    )
     except (TimeoutError, ClientDisconnect):
-        raise Problem(408, "invalid_request_error", "the request did not arrive") from None
+        raise Problem(
+            408, "invalid_request_error", "the request did not arrive", reason="did_not_arrive"
+        ) from None
     return bytes(body)
 
 
@@ -472,7 +518,9 @@ async def _fields(request: Request) -> dict[str, Any]:
     except (ValueError, RecursionError):
         value = None
     if not isinstance(value, dict):
-        raise Problem(400, "invalid_request_error", "the body is not a JSON object")
+        raise Problem(
+            400, "invalid_request_error", "the body is not a JSON object", reason="not_json"
+        )
     return value
 
 
@@ -499,13 +547,16 @@ def _get(app: Any) -> Gateway | None:
     return app.state.gateway
 
 
-async def _answer(request: Request, work: Work) -> Response:
+async def _answer(request: Request, step: str, work: Work) -> Response:
     request_id = f"gw_{uuid.uuid4().hex}"
+    gateway: Gateway | None = None
     try:
         try:
             gateway = _get(request.app)
         except providers.ConfigError as exc:
-            _log("not_configured", missing=exc.missing, invalid=exc.invalid)
+            _log(
+                "not_configured", request_id=request_id, missing=exc.missing, invalid=exc.invalid
+            )
             raise _unavailable("the gateway is not set up") from None
         if gateway is None:
             return JSONResponse({"error": "not_found"}, status_code=404)
@@ -513,14 +564,19 @@ async def _answer(request: Request, work: Work) -> Response:
             return await work(gateway, request, request_id)
         except signin.Revoked:
             raise Problem(
-                403, "permission_error", f"{MARK_REVOKED}: this install was turned off"
+                403,
+                "permission_error",
+                f"{MARK_REVOKED}: this install was turned off",
+                reason="revoked",
             ) from None
         except signin.TooMany:
-            raise _too_many() from None
+            raise _too_many("new_installs" if step == "register" else "challenges") from None
         except StoreError:
             _log("store_failed", request_id=request_id)
             raise _unavailable("the gateway could not reach its records") from None
     except Problem as problem:
+        if gateway is not None:
+            gateway.refused(request, step, problem, request_id)
         status, headers = problem.status, problem.headers
         body = _envelope(problem.kind, problem.message, request_id)
     except Exception as exc:  # noqa: BLE001 - the last line of defence
@@ -541,33 +597,36 @@ def _json(body: dict[str, Any]) -> Response:
 
 async def _challenge(gateway: Gateway, request: Request, request_id: str) -> Response:
     if not gateway.sign_in_limit.allow(_address(request)):
-        raise _too_many()
+        raise _too_many("address")
     fields = await _fields(request)
     try:
         text = gateway.signin.challenge(fields.get("key_id"))
     except attest.AttestError:
-        raise Problem(400, "invalid_request_error", "key_id is not a key ID") from None
+        raise Problem(
+            400, "invalid_request_error", "key_id is not a key ID", reason="key_id"
+        ) from None
     return _json({"challenge": text, "expires_in": signin.CHALLENGE_SECONDS})
 
 
 async def _register(gateway: Gateway, request: Request, request_id: str) -> Response:
     if not gateway.sign_in_limit.allow(_address(request)):
-        raise _too_many()
+        raise _too_many("address")
     fields = await _fields(request)
     try:
         await gateway.signin.register(
             fields.get("key_id"), fields.get("attestation"), fields.get("challenge")
         )
     except attest.AttestError as exc:
-        _log("register_refused", request_id=request_id, reason=exc.reason)
-        raise Problem(400, "invalid_request_error", "the attestation was refused") from None
+        raise Problem(
+            400, "invalid_request_error", "the attestation was refused", reason=exc.reason
+        ) from None
     _log("registered", request_id=request_id)
     return Response(status_code=204)
 
 
 async def _session(gateway: Gateway, request: Request, request_id: str) -> Response:
     if not gateway.sign_in_limit.allow(_address(request)):
-        raise _too_many()
+        raise _too_many("address")
     fields = await _fields(request)
     try:
         token = await gateway.signin.session(
@@ -575,23 +634,20 @@ async def _session(gateway: Gateway, request: Request, request_id: str) -> Respo
         )
     except signin.UnknownKey:
         raise Problem(
-            401, "authentication_error", f"{MARK_UNKNOWN_KEY}: register this key first"
+            401,
+            "authentication_error",
+            f"{MARK_UNKNOWN_KEY}: register this key first",
+            reason="unknown_key",
         ) from None
     except attest.AttestError as exc:
-        _log("session_refused", request_id=request_id, reason=exc.reason)
-        raise Problem(401, "authentication_error", "the sign-in was refused") from None
+        raise Problem(
+            401, "authentication_error", "the sign-in was refused", reason=exc.reason
+        ) from None
     return _json({"token": token, "expires_in": signin.SESSION_SECONDS})
 
 
 async def _status(gateway: Gateway, request: Request, request_id: str) -> Response:
-    if not gateway.call_limit.allow(_address(request)):
-        raise _too_many()
-    try:
-        caller = await gateway.signin.caller(request.headers.get("authorization", ""))
-    except signin.NotSignedIn:
-        raise Problem(401, "authentication_error", "the session is missing or over") from None
-    if not gateway.install_limit.allow(caller.install):
-        raise _too_many()
+    caller = await gateway.caller(request)
     spent = await gateway.ledger.status(caller.app, caller.install)
     return _json(
         {
@@ -603,24 +659,24 @@ async def _status(gateway: Gateway, request: Request, request_id: str) -> Respon
 
 @router.post("/attest/challenge")
 async def challenge(request: Request) -> Response:
-    return await _answer(request, _challenge)
+    return await _answer(request, "challenge", _challenge)
 
 
 @router.post("/attest/register")
 async def register(request: Request) -> Response:
-    return await _answer(request, _register)
+    return await _answer(request, "register", _register)
 
 
 @router.post("/session")
 async def session(request: Request) -> Response:
-    return await _answer(request, _session)
+    return await _answer(request, "session", _session)
 
 
 @router.get("/status")
 async def status(request: Request) -> Response:
-    return await _answer(request, _status)
+    return await _answer(request, "status", _status)
 
 
 @router.post("/ai-gateway/anthropic/v1/messages")
 async def model_call(request: Request) -> Response:
-    return await _answer(request, Gateway.model_call)
+    return await _answer(request, "call", Gateway.model_call)

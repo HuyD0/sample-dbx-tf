@@ -4,7 +4,7 @@
 set -euo pipefail
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 work="$(mktemp -d)" # a few small files; the system empties its temporary folder by itself
-unset WHAT TO MAKEFLAGS MFLAGS MAKELEVEL GITHUB_ACTIONS
+unset WHAT TO ID SINCE ALL MAKEFLAGS MFLAGS MAKELEVEL GITHUB_ACTIONS
 export GIT_CONFIG_GLOBAL=/dev/null GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
 
 cd "$work"
@@ -14,7 +14,7 @@ cp "$repo/tools/changed-folders.sh" tools/
 # shellcheck disable=SC2016 # expanded later, by the stand-ins
 {
   printf '#!/usr/bin/env bash\necho "stack $*"\n' >stack.sh
-  printf 'check plan deploy rollback:\n\t@echo "service $@ $(TO)"\n' >services/ai-gateway/Makefile
+  printf 'check plan deploy rollback logs:\n\t@echo "service $@ $(TO)$(ID)$(SINCE)"\n' >services/ai-gateway/Makefile
 }
 chmod +x stack.sh
 touch azure/versions.tf ai-gateway/versions.tf ai-gateway/models.auto.tfvars settings.json README.md docs/a.md
@@ -47,6 +47,9 @@ says "a service is not destroyed" "refused" destroy WHAT=services/ai-gateway
 says "a service is named on its own" "refused" deploy WHAT="azure services/ai-gateway"
 says "check on one service" "service check" check WHAT=services/ai-gateway
 says "an unknown folder is refused" "refused" check WHAT=nope
+says "logs of the only service" "service logs gw_1" logs ID=gw_1
+says "logs of a named service" "service logs 7d" logs WHAT=services/ai-gateway SINCE=7d
+says "with two services, logs needs a name" "refused" logs SERVICES="services/ai-gateway services/second"
 says "settings" "stack settings save" settings-save
 
 picks() { # name, expected list, then the files to change

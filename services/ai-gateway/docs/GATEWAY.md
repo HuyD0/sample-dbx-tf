@@ -37,6 +37,8 @@ Errors use Anthropic's shape: `{"type":"error","error":{"type","message"},"reque
 | The answer stopped early, inside a 200 stream | an `error` event | `gateway_stream_cut` |
 | The request itself is refused | 400, 404, 408 or 413 | |
 
+Why a request was refused is in the log, not in the answer: [LOGS.md](LOGS.md).
+
 ## How one call goes
 
 1. The request limit, then the token. One read of the device's row says who it is and whether it is turned off.

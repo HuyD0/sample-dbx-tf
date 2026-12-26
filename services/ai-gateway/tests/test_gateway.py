@@ -466,6 +466,65 @@ async def test_wrong_kinds_of_values_never_crash(w):
 # ------------------------------------------------------------- what is refused
 
 
+def lines(caplog, event="refused") -> list[dict]:
+    ours = [json.loads(r.getMessage()) for r in caplog.records if r.name == "gateway"]
+    return [line for line in ours if line["event"] == event]
+
+
+async def test_a_refusal_says_why_in_the_log_and_not_to_the_phone(w, caplog):
+    caplog.set_level(logging.INFO)
+    phone, first = await w.signed_in()
+    token = (await w.session(phone)).json()["token"]
+    seen = [
+        ("call", "no_session", await w.ask("x")),
+        ("call", "session_replaced", await w.ask(first)),
+        ("call", "unknown_install", await w.ask("0" * 64 + "." + "a" * 43)),
+        ("call", "model_not_allowed", await w.ask(token, model=MARKER)),
+        ("call", "stream must be true", await w.ask(token, stream=False)),
+        ("session", "unknown_key", await w.session(Phone(w.apple, PLAY))),
+        ("session", "challenge", await w.http.post("/session", json={"key_id": phone.key_id})),
+        ("register", "not_base64", await w.http.post("/attest/register", json={"key_id": MARKER})),
+        ("challenge", "not_json", await w.http.post("/attest/challenge", content=MARKER)),
+    ]
+    w.clock += timedelta(seconds=901)
+    seen.append(("status", "session_over", await w.http.get(
+        "/status", headers={"Authorization": f"Bearer {token}"})))  # fmt: skip
+    w.row(phone)["revoked"] = True
+    seen.append(("call", "revoked", await w.ask(token)))
+    written = lines(caplog)
+    assert [(x["step"], x["reason"]) for x in written] == [(s, r) for s, r, _ in seen]
+    for line, (_, reason, reply) in zip(written, seen, strict=True):
+        assert line["request_id"] == reply.headers["X-Request-Id"] == reply.json()["request_id"]
+        assert line["status"] == reply.status_code
+        assert "_" not in reason or reason not in reply.text.replace("gateway_unknown_key", "")
+    # The app is named once the token has said which it is.
+    assert [x.get("app") for x in written[:5]] == [None, None, None, "play", "play"]
+    assert written[0]["app_version"] == "1.4"
+    assert MARKER not in caplog.text and token.split(".")[1] not in caplog.text
+    assert not {"install", "address"} & set().union(*written)
+
+
+async def test_a_flood_of_refusals_does_not_fill_the_log(w, caplog):
+    caplog.set_level(logging.INFO)
+    for number in range(40):
+        await w.http.get("/status", headers={"X-Forwarded-For": f"10.0.0.{number}"})
+    assert len(lines(caplog)) == 10
+    # Another reason still gets its lines, and so does the next minute.
+    await w.http.post("/session", content=b"[]")
+    w.clock += timedelta(minutes=1)
+    await w.http.get("/status")
+    assert [x["reason"] for x in lines(caplog)[10:]] == ["not_json", "no_session"]
+
+
+async def test_a_call_that_was_logged_is_not_logged_as_refused_too(w, caplog):
+    caplog.set_level(logging.INFO)
+    _, token = await w.signed_in()
+    w.fakes.reply("anthropic_call", httpx.Response(529, json=_lab(type="overloaded_error")))
+    await w.ask(token)
+    await w.quiet()
+    assert len(lines(caplog, "call")) == 1 and not lines(caplog)
+
+
 @pytest.mark.parametrize(
     "change",
     [
