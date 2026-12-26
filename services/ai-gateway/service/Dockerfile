@@ -3,7 +3,7 @@
 #
 # python:3.12-slim, pinned by the digest of its multi-platform index as
 # resolved on 2026-12-25. To move it, look up the new digest and replace it.
-FROM python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76
+FROM python:3.15-slim@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
