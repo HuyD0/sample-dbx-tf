@@ -9,6 +9,7 @@ import contextlib
 import io
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -38,10 +39,17 @@ class Traces(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.home = Path(folder.name) / "it's here"
-        for name, value in {"HOME": self.home, "COPY": self.home / "traces.duckdb"}.items():
+        for name, value in {
+            "HOME": self.home,
+            "COPY": self.home / "traces.duckdb",
+            "CHECKED": self.home / "checked",
+        }.items():
             patch = mock.patch.object(traces, name, value)
             patch.start()
             self.addCleanup(patch.stop)
+
+        self.home.mkdir(mode=0o700)
+        traces.CHECKED.touch()  # so that a query does not look for news, unless a test wants it
 
     def query(self, sql):
         out = io.StringIO()
@@ -75,12 +83,55 @@ class Traces(unittest.TestCase):
 
     def test_a_rebuilt_databricks_does_not_wipe_the_copy(self):
         traces.copy(source(3), SPANS)
-        with contextlib.redirect_stdout(io.StringIO()) as said:
+        with contextlib.redirect_stderr(io.StringIO()) as said:
             traces.copy(source(1), SPANS)
             traces.copy(source(1), SPANS)
         kept = list(self.home.glob("traces.before-*.duckdb"))
-        self.assertEqual([traces.count(path) for path in kept], [9])
+        self.assertEqual([sum(traces.held(path).values()) for path in kept], [9])
         self.assertEqual(said.getvalue().count("fewer rows"), 1)
+
+    def test_only_tables_with_new_rows_are_copied_again(self):
+        db = source()
+        traces.copy(db, SPANS)
+        self.assertEqual(traces.refresh(db, SPANS), "Nothing new in Databricks.")
+        db.execute(f"insert into source.{GATEWAY}.a_otel_spans from source.{GATEWAY}.a_otel_spans")
+        real = traces.copy
+        with mock.patch.object(traces, "copy", side_effect=real) as copied:
+            self.assertEqual(traces.refresh(db, SPANS), "Fetched 1 new rows from 1 tables.")
+        self.assertEqual(copied.call_args.args[2], [SPANS[0]])
+        self.assertEqual(list(traces.held(traces.COPY).values()).count(1), 2)
+        self.assertIn("3", self.query("select count(*) as n from calls"))
+        # A rebuilt or changed Databricks means a whole new copy.
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertIn("everything", traces.refresh(source(), SPANS))
+            self.assertIn("everything", traces.refresh(source(), SPANS[:2]))
+
+    def test_a_query_looks_for_news_at_most_hourly_and_works_without(self):
+        traces.copy(source(), SPANS)
+        with mock.patch.object(traces, "sync", side_effect=traces.Stop("no network")) as sync:
+            self.query("")
+            sync.assert_not_called()
+            traces.os.utime(traces.CHECKED, (0, 0))
+            self.assertIn("2", self.query("select count(*) as n from calls"))
+            sync.assert_called_once_with(everything=False)
+            with mock.patch.dict(traces.os.environ, {"OFFLINE": "1"}):
+                self.query("")
+            sync.assert_called_once()
+
+    def test_a_second_sync_waits(self):
+        order = []
+
+        def second():
+            with traces.alone():
+                order.append("second")
+
+        with traces.alone():
+            other = threading.Thread(target=second)
+            other.start()
+            other.join(0.2)
+            order.append("first")
+        other.join(5)
+        self.assertEqual(order, ["first", "second"])
 
     def test_lists_tables_only_and_reads_every_page(self):
         def ask(address, key, path, **values):

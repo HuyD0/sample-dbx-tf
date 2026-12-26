@@ -6,8 +6,8 @@ While nobody uses it, everything here should cost next to nothing. Cost comes fr
 
 | To do this | Free | Costs money |
 |---|---|---|
-| Look at AI calls, tokens, cost or feedback | `make query` here, on the weekly copy ([TRACES.md](TRACES.md)) | SQL on a Databricks warehouse, `databricks experimental aitools tools query`, MLflow's `search_traces` on these tables, the trace pages, dashboards, Genie |
-| Get newer traces | `make sync` | The same as above |
+| Look at AI calls, tokens, cost or feedback | `make query` here, on a copy that keeps itself fresh ([TRACES.md](TRACES.md)) | SQL on a Databricks warehouse, `databricks experimental aitools tools query`, MLflow's `search_traces` on these tables, the trace pages, dashboards, Genie |
+| Get newer traces | Nothing to do: `make query` fetches them, at most hourly. `make sync` does it now | The same as above |
 | See which tables and columns there are | `databricks tables list` and `tables get` | `DESCRIBE` or `SHOW` sent as SQL |
 | Test code that calls a model | Offline tests with a stand-in | A real call, an eval run, a judge |
 | Check infrastructure | `make check`, `make plan` | `make deploy`, when it adds something that does not sleep |

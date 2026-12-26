@@ -6,10 +6,11 @@
 """Copy the AI traces from Databricks to this Mac, and query the copy for nothing.
 
     make sync                      copy now
-    make query                     which tables there are, and how old the copy is
+    make query                     which tables there are; fetches new rows first, at most hourly
     make query SQL="from calls"    any DuckDB SQL
-    make sync-weekly               copy every Sunday at 10:00
-    make sync-weekly OFF=1         stop doing that
+    make query OFFLINE=1           use the copy as it is
+    make sync-auto                 look once a day, and fetch only when there are new rows
+    make sync-auto OFF=1           stop doing that
 
 The copy reads the tables' files directly, so no SQL warehouse is started.
 How it is set up: docs/TRACES.md.
@@ -18,16 +19,21 @@ How it is set up: docs/TRACES.md.
 from __future__ import annotations
 
 import configparser
+import contextlib
+import fcntl
 import json
 import os
 import plistlib
+import shutil
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 
 import duckdb
@@ -39,12 +45,13 @@ DATABRICKS = "2ff814a6-3304-4ab8-85cb-cd0e6f879c1d"  # Azure's own ID for Databr
 
 HOME = Path(os.environ.get("TRACES_HOME") or Path.home() / "Databricks traces")
 COPY = HOME / "traces.duckdb"
+CHECKED = HOME / "checked"  # its time says when Databricks was last asked
 LABEL = "com.cloud-foundations.traces"
 JOB = Path.home() / "Library/LaunchAgents" / f"{LABEL}.plist"
 
 # One row for each call to a model, from the gateway's own notes (services/ai-gateway/service/traces.py).
 CALLS = """
-create view calls as
+create or replace view calls as
 select time, attributes['gw.app']::varchar as app, attributes['gw.feature']::varchar as feature,
   attributes['gw.model']::varchar as model, attributes['gw.outcome']::varchar as outcome,
   attributes['gw.input_tokens']::bigint as input_tokens,
@@ -58,12 +65,19 @@ from ({spans}) where name = 'gateway.call' order by time
 LIST = "select schema_name as schema, table_name as table, estimated_size as rows from duckdb_tables() order by all"
 
 
+Table = tuple[str, str]  # its schema and its name
+
+
 class Stop(Exception):
     pass
 
 
 def quoted(name: str) -> str:
     return '"' + name.replace('"', '""') + '"'
+
+
+def full(name: Table) -> str:
+    return ".".join(quoted(part) for part in name)
 
 
 def text(value: str) -> str:
@@ -101,7 +115,7 @@ def ask(address: str, key: str, path: str, **values: str) -> dict:
         raise Stop(f"Databricks could not be reached: {error}") from None
 
 
-def tables(address: str, key: str) -> list[tuple[str, str]]:
+def tables(address: str, key: str) -> list[Table]:
     """The real tables. The views need a warehouse, and hold nothing the tables do not."""
     if not ask(address, key, "metastore_summary").get("external_access_enabled"):
         raise Stop("External data access is off for the metastore. See docs/TRACES.md, Setting it up.")
@@ -126,68 +140,130 @@ def connect(address: str, key: str) -> duckdb.DuckDBPyConnection:
     return db
 
 
-def copy(db: duckdb.DuckDBPyConnection, found: list[tuple[str, str]]) -> int:
-    """All or nothing: the old copy stays until a whole new one is ready."""
+@contextlib.contextmanager
+def alone() -> Iterator[None]:
+    """One sync at a time. A second one, such as the daily run, waits for the first."""
     HOME.mkdir(mode=0o700, parents=True, exist_ok=True)
-    new = HOME / "traces.new.duckdb"
-    new.unlink(missing_ok=True)
-    db.execute(f"attach {text(str(new))} as copy (storage_version 'latest')")
-    for schema in sorted({schema for schema, _ in found}):
-        db.execute(f"create schema copy.{quoted(schema)}")
+    with open(HOME / "sync.lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
 
-    def one(name: tuple[str, str]) -> int:
-        table = ".".join(quoted(part) for part in name)
+
+def at_once(work: Callable, found: list[Table]) -> list:
+    # Nearly all the time goes on waiting for Databricks.
+    with ThreadPoolExecutor(8) as pool:
+        return list(pool.map(work, found))
+
+
+def rows(db: duckdb.DuckDBPyConnection, where: str, found: list[Table]) -> dict[Table, int]:
+    def one(name: Table) -> int:
         with db.cursor() as own:
             try:
-                own.execute(f"create table copy.{table} as from source.{table}")
+                return own.execute(f"select count(*) from {where}.{full(name)}").fetchone()[0]
             except duckdb.Error as error:
                 raise Stop(f"{'.'.join(name)} could not be read: {str(error).splitlines()[0]}") from None
-            return own.execute(f"select count(*) from copy.{table}").fetchone()[0]
 
-    # Nearly all the time goes on waiting for Databricks, so several at once.
-    with ThreadPoolExecutor(4) as pool:
-        rows = sum(pool.map(one, found))
-    spans = [f"from copy.{quoted(s)}.{quoted(t)}" for s, t in found if s == SCHEMAS[0] and t.endswith("_otel_spans")]
-    if spans:
-        db.execute("use copy")
-        db.execute(CALLS.format(spans=" union all by name ".join(spans)).replace("copy.", ""))
+    return dict(zip(found, at_once(one, found), strict=True))
+
+
+def copy(db: duckdb.DuckDBPyConnection, found: list[Table], only: list[Table] | None = None) -> int:
+    """All or nothing: the old copy stays until a whole new one is ready.
+
+    With `only`, the other tables are taken from the old copy.
+    """
+    new = HOME / "traces.new.duckdb"
+    new.unlink(missing_ok=True)
+    if only is not None:
+        shutil.copyfile(COPY, new)
+    db.execute(f"attach {text(str(new))} as copy (storage_version 'latest')")
+    for schema in sorted({schema for schema, _ in found}):
+        db.execute(f"create schema if not exists copy.{quoted(schema)}")
+
+    def one(name: Table) -> None:
+        with db.cursor() as own:
+            try:
+                own.execute(f"create or replace table copy.{full(name)} as from source.{full(name)}")
+            except duckdb.Error as error:
+                raise Stop(f"{'.'.join(name)} could not be read: {str(error).splitlines()[0]}") from None
+
+    try:
+        at_once(one, found if only is None else only)
+        total = sum(rows(db, "copy", found).values())
+        spans = [f"from {full(name)}" for name in found if name[0] == SCHEMAS[0] and name[1].endswith("_otel_spans")]
+        if spans:
+            db.execute("use copy")
+            db.execute(CALLS.format(spans=" union all by name ".join(spans)))
+            db.execute("use memory")
+    finally:
         db.execute("use memory")
-    db.execute("detach copy")
+        db.execute("detach copy")
     new.chmod(0o600)
-    keep(rows)
+    if only is None:
+        keep(total)
     new.replace(COPY)
-    return rows
+    return total
 
 
-def count(path: Path) -> int:
+def held(path: Path) -> dict[Table, int]:
     with duckdb.connect(str(path), read_only=True) as db:
         names = db.execute("select schema_name, table_name from duckdb_tables()").fetchall()
-        return sum(db.execute(f"select count(*) from {quoted(s)}.{quoted(t)}").fetchone()[0] for s, t in names)
+        return {(s, t): db.execute(f"select count(*) from {full((s, t))}").fetchone()[0] for s, t in names}
 
 
-def keep(rows: int) -> None:
+def keep(total: int) -> None:
     """Fewer rows than last time means Databricks lost some, as after a rebuild. Keep the last copy too."""
-    if COPY.exists() and count(COPY) > rows:
+    if COPY.exists() and sum(held(COPY).values()) > total:
         old = HOME / f"traces.before-{datetime.now():%Y-%m-%d-%H%M%S}.duckdb"
         COPY.rename(old)
-        print(f"Databricks has fewer rows than the last copy, which is kept as {old.name}.")
+        print(f"Databricks has fewer rows than the last copy, which is kept as {old.name}.", file=sys.stderr)
 
 
-def sync() -> None:
-    address, key = host(), token()
-    found = tables(address, key)
-    with connect(address, key) as db:
-        rows = copy(db, found)
-    print(
-        f"{datetime.now():%Y-%m-%d %H:%M}  Copied {len(found)} tables, {rows} rows, {COPY.stat().st_size / 1e6:.1f} MB."
-    )
+def refresh(db: duckdb.DuckDBPyConnection, found: list[Table]) -> str:
+    """Copy only the tables that have new rows. Counting them is free too."""
+    here, there = held(COPY), rows(db, "source", found)
+    if set(here) != set(there) or any(there[name] < here[name] for name in here):
+        return f"Databricks was changed or rebuilt: copied everything, {copy(db, found)} rows."
+    changed = [name for name in found if there[name] > here[name]]
+    if not changed:
+        return "Nothing new in Databricks."
+    copy(db, found, changed)
+    return f"Fetched {sum(there[n] - here[n] for n in changed)} new rows from {len(changed)} tables."
+
+
+def sync(everything: bool = True) -> str:
+    with alone():
+        address, key = host(), token()
+        found = tables(address, key)
+        with connect(address, key) as db:
+            if everything or not COPY.exists():
+                said = f"Copied {len(found)} tables, {copy(db, found)} rows."
+            else:
+                said = refresh(db, found)
+        CHECKED.touch()
+    return said
+
+
+def freshen() -> None:
+    """Before a query, at most once an hour. If it cannot, the copy is still there to use."""
+    if os.environ.get("OFFLINE") or (CHECKED.exists() and time.time() - CHECKED.stat().st_mtime < 3600):
+        return
+    print("Looking for new traces (OFFLINE=1 skips this)...", file=sys.stderr)
+    try:
+        print(sync(everything=False), file=sys.stderr)
+    except (Stop, duckdb.Error) as error:
+        if not COPY.exists():
+            raise
+        print(f"Could not check, so this is the last copy. {str(error).splitlines()[0]}", file=sys.stderr)
 
 
 def query(sql: str) -> None:
+    freshen()
     if not COPY.exists():
         raise Stop("There is no copy yet. Run: make sync")
-    age = datetime.now(UTC) - datetime.fromtimestamp(COPY.stat().st_mtime, UTC)
-    print(f"Copied {age.days} days and {age.seconds // 3600} hours ago.", file=sys.stderr)
+    if CHECKED.exists():
+        minutes = int(time.time() - CHECKED.stat().st_mtime) // 60
+        age = f"{minutes} minutes" if minutes < 120 else f"{minutes // 60} hours"
+        print(f"Up to date as of {age} ago.", file=sys.stderr)
     with duckdb.connect(str(COPY), read_only=True) as db:
         try:
             answer = db.sql(sql or LIST)
@@ -197,41 +273,41 @@ def query(sql: str) -> None:
             answer.show(max_width=int(os.environ.get("COLUMNS") or 200), max_rows=200)
 
 
-def weekly(off: bool) -> None:
+def auto(off: bool) -> None:
     where = f"gui/{os.getuid()}"
     subprocess.run(["launchctl", "bootout", f"{where}/{LABEL}"], capture_output=True)
     if off:
         JOB.unlink(missing_ok=True)
-        print("The weekly copy is off. The files stay.")
+        print("The daily look is off. The files stay.")
         return
     HOME.mkdir(mode=0o700, parents=True, exist_ok=True)
     log = str(HOME / "sync.log")
     JOB.parent.mkdir(parents=True, exist_ok=True)
     JOB.write_bytes(plistlib.dumps({
         "Label": LABEL,
-        "ProgramArguments": [str(Path(__file__).resolve()), "sync", "--tell"],
+        "ProgramArguments": [str(Path(__file__).resolve()), "sync", "new"],
         # A Mac that is asleep at this time does it when it wakes.
-        "StartCalendarInterval": {"Weekday": 0, "Hour": 10, "Minute": 0},
+        "StartCalendarInterval": {"Hour": 10, "Minute": 0},
         "EnvironmentVariables": {"PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"},
         "StandardOutPath": log,
         "StandardErrorPath": log,
     }))  # fmt: skip
     done = subprocess.run(["launchctl", "bootstrap", where, str(JOB)], capture_output=True, text=True)
     if done.returncode:
-        raise Stop(f"macOS refused the weekly copy: {done.stderr.strip()}")
-    print(f"Every Sunday at 10:00, or when the Mac next wakes. What it did: {log}")
+        raise Stop(f"macOS refused the daily look: {done.stderr.strip()}")
+    print(f"Looks every day at 10:00, or when the Mac next wakes, and fetches only what is new. What it did: {log}")
 
 
 def main(words: list[str]) -> None:
-    if words[:1] == ["sync"]:
-        sync()
+    if words in (["sync"], ["sync", "new"]):
+        print(f"{datetime.now():%Y-%m-%d %H:%M}  {sync(everything=words == ['sync'])}")
     elif words == ["query"]:
         # From the environment, so that quotes in the SQL survive.
         query(os.environ.get("SQL", "").strip())
-    elif words in (["weekly"], ["weekly", "off"]):
-        weekly(words[1:] == ["off"])
+    elif words in (["auto"], ["auto", "off"]):
+        auto(words[1:] == ["off"])
     else:
-        raise Stop("Use make sync, make query or make sync-weekly.")
+        raise Stop("Use make sync, make query or make sync-auto.")
 
 
 if __name__ == "__main__":
@@ -239,8 +315,8 @@ if __name__ == "__main__":
         main(sys.argv[1:])
     except Stop as stop:
         print(f"Error: {stop}", file=sys.stderr)
-        if "--tell" in sys.argv:
-            # Nobody is watching the weekly run. The words are fixed: an error may hold quotes.
+        if sys.argv[1:] == ["sync", "new"]:
+            # Nobody is watching the daily run. The words are fixed: an error may hold quotes.
             say = 'display notification "Run make sync to see why." with title "The trace copy failed"'
             subprocess.run(["osascript", "-e", say], capture_output=True)
         sys.exit(1)

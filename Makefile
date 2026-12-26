@@ -21,7 +21,7 @@ SHELLCHECK := koalaman/shellcheck:v0.12.0@sha256:58f379f5dc85dd049c9795f66706745
 # On GitHub nobody can type yes: the approval happened there. That way also refuses to delete anything.
 APPLY := $(if $(filter true,$(GITHUB_ACTIONS)),deploy,up)
 
-.PHONY: help folders check plan deploy rollback destroy sync query sync-weekly bootstrap settings-save settings-restore named one-kind
+.PHONY: help folders check plan deploy rollback destroy sync query sync-auto bootstrap settings-save settings-restore named one-kind
 
 help:
 	@echo "make check    [WHAT=folder]            offline checks; without WHAT, all of them"
@@ -31,7 +31,7 @@ help:
 	@echo "make destroy   WHAT=folder             remove infrastructure; asks first"
 	@echo "make sync                              copy the AI traces from Databricks to this Mac"
 	@echo "make query     [SQL='from calls']      query that copy; costs nothing (docs/TRACES.md)"
-	@echo "make sync-weekly [OFF=1]               copy by itself every Sunday, or stop"
+	@echo "make sync-auto [OFF=1]                 look daily and fetch only new rows, or stop"
 	@echo
 	@echo "make bootstrap                         once: state storage and GitHub's settings"
 	@echo "make settings-save                     copy your ignored settings files to Azure"
@@ -91,11 +91,12 @@ sync:
 
 # Through the environment, so that quotes in the SQL survive.
 query: export SQL := $(value SQL)
+query: export OFFLINE := $(OFFLINE)
 query:
 	@tools/traces.py query
 
-sync-weekly:
-	@tools/traces.py weekly $(if $(OFF),off)
+sync-auto:
+	@tools/traces.py auto $(if $(OFF),off)
 
 bootstrap:
 	@./stack.sh bootstrap
