@@ -284,7 +284,29 @@ def test_a_field_that_may_be_missing_may_be_null_instead():
     assert made["schema"]["$defs"]["Item"]["properties"]["count"] == {"anyOf": [{"type": "integer"}, null]}
 
 
+def test_an_object_that_may_be_null_follows_the_strict_rules_too():
+    inner = {"type": ["object", "null"], "properties": {"a": {"type": "string"}}}
+    made = form({"type": "object", "properties": {"b": inner}, "required": ["b"]})
+    assert made["strict"] is True
+    assert made["schema"]["properties"]["b"] == {
+        "type": ["object", "null"], "required": ["a"], "additionalProperties": False,
+        "properties": {"a": {"anyOf": [{"type": "string"}, {"type": "null"}]}},
+    }  # fmt: skip
+
+
+def _holding(field: object) -> dict:
+    return {"type": "object", "properties": {"a": field}, "required": ["a"]}
+
+
 @pytest.mark.parametrize("schema", [
+    *map(_holding, [
+        {"type": "array"}, {"type": ["array", "null"]}, {"type": "string", "format": "uri"},
+        {"type": "string", "format": []}, {"type": "any"}, {"type": [["object"]]}, "text",
+        {"type": "array", "items": {"type": "string"}, "uniqueItems": True},
+        {"enum": ["x"], "properties": {}}, {"anyOf": "x"},
+    ]),
+    {"type": "object", "$defs": []},
+    {"type": "object", "$ref": "#/$defs/A", "$defs": {"A": {"type": "object"}}},
     {}, {"type": "array", "items": {"type": "string"}},
     {"type": "object", "properties": {"a": {"allOf": [{"type": "string"}]}}},
     {"type": "object", "properties": {"a": {}}},

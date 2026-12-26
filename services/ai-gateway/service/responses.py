@@ -250,6 +250,22 @@ def _format(wanted: dict[str, Any]) -> dict[str, Any]:
         return {**made, "strict": False, "schema": schema}
 
 
+# What the strict rules are documented to allow. One word outside this and the
+# lab refuses the whole request, so then the form is sent without strict.
+STRICT_WORDS = frozenset(
+    {
+        "type", "properties", "required", "additionalProperties", "items", "enum", "const",
+        "anyOf", "$ref", "$defs", "title", "description", "format", "pattern", "minLength",
+        "maxLength", "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum",
+        "multipleOf", "minItems", "maxItems",
+    }
+)  # fmt: skip
+STRICT_TYPES = ("string", "number", "boolean", "integer", "object", "array", "null")
+STRICT_FORMATS = (
+    "date-time", "time", "date", "duration", "email", "hostname", "ipv4", "ipv6", "uuid",
+)  # fmt: skip
+
+
 class _NotStrict(Exception):
     pass
 
@@ -257,26 +273,36 @@ class _NotStrict(Exception):
 def _strict(schema: Any, root: bool = False) -> dict[str, Any]:
     """The same schema by OpenAI's stricter rules: every property is required,
     and one that may be left out may be null instead."""
-    if not isinstance(schema, dict) or {"allOf", "oneOf", "not"} & set(schema):
+    if not isinstance(schema, dict) or set(schema) - STRICT_WORDS:
         raise _NotStrict
-    if root and schema.get("type") != "object":
+    if root and (schema.get("type") != "object" or "$ref" in schema):
         raise _NotStrict
     if "$ref" in schema:
         # Nothing may stand beside a reference.
         return {"$ref": schema["$ref"]}
     if not {"type", "enum", "const", "anyOf"} & set(schema):
         raise _NotStrict
+    # One type, or a list of them: ["object", "null"] is an object that may be null.
+    kinds = schema.get("type", [])
+    kinds = kinds if isinstance(kinds, list) else [kinds]
+    if any(kind not in STRICT_TYPES for kind in kinds):
+        raise _NotStrict
+    if ("array" in kinds) != ("items" in schema) or ("properties" in schema and "object" not in kinds):
+        raise _NotStrict
+    if "format" in schema and schema["format"] not in STRICT_FORMATS:
+        raise _NotStrict
     made = dict(schema)
-    for name in ("$defs", "definitions"):
-        if isinstance(schema.get(name), dict):
-            made[name] = {key: _strict(value) for key, value in schema[name].items()}
+    if "$defs" in schema:
+        if not isinstance(schema["$defs"], dict):
+            raise _NotStrict
+        made["$defs"] = {key: _strict(value) for key, value in schema["$defs"].items()}
     if "items" in schema:
         made["items"] = _strict(schema["items"])
     if "anyOf" in schema:
         if not isinstance(schema["anyOf"], list):
             raise _NotStrict
         made["anyOf"] = [_strict(value) for value in schema["anyOf"]]
-    if schema.get("type") == "object":
+    if "object" in kinds:
         fields, needed = schema.get("properties", {}), schema.get("required", [])
         if not isinstance(fields, dict) or not isinstance(needed, list):
             raise _NotStrict
