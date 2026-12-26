@@ -26,10 +26,12 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from .prices import PRICES
-from .providers import ConfigError
+from .providers import ConfigError, FoundryConfig, OpenAIConfig, split_model
 
 # Each logical name maps to ANTHROPIC_MODEL unless GATEWAY_MODELS (JSON,
-# {"logical name": "model"}) says otherwise.
+# {"logical name": "model"}) says otherwise. Either can name any model with a
+# price, from any lab (prices.py). The first setting is named for Anthropic
+# because Claude was the only choice when it was made.
 LOGICAL = re.compile(r"[a-z][a-z0-9-]{0,39}")
 _APP_NAME = re.compile(r"[a-z][a-z0-9-]{0,29}")
 _APP_ID = re.compile(r"[A-Z0-9]{10}\.[A-Za-z0-9.-]{1,155}")
@@ -61,6 +63,11 @@ class Settings:
     new_installs_per_day: int
     max_output_tokens: int
     max_body_bytes: int
+
+    @property
+    def labs(self) -> set[str]:
+        """The labs that the chosen models come from."""
+        return {split_model(model)[0] for model in self.models.values()}
 
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> Settings | None:
@@ -105,6 +112,12 @@ class Settings:
             invalid.append("ANTHROPIC_MODEL")
         elif any(model not in PRICES for model in models.values()):
             invalid.append("GATEWAY_MODELS")
+        # Better found now than by the first person who asks.
+        labs = {split_model(model)[0] for model in models.values() if isinstance(model, str)}
+        if "openai" in labs:
+            OpenAIConfig.from_env(env)
+        if "foundry" in labs:
+            FoundryConfig.from_env(env)
         if not _ACCOUNT.fullmatch(env["SPEND_STORAGE_ACCOUNT"]):
             invalid.append("SPEND_STORAGE_ACCOUNT")
         if not _TABLE.fullmatch(env["SPEND_TABLE"]):

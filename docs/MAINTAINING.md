@@ -56,11 +56,23 @@ They need no sign-in and create nothing.
 The phone apps ask for a feature, such as `botlane-capture`, and the gateway decides which model answers. So a
 change needs no new app.
 
-1. If the model is new to the gateway, add its price in
-   [`prices.py`](../services/ai-gateway/service/prices.py) from the lab's pricing page, merge it and run
-   `make deploy WHAT=services/ai-gateway`. The gateway refuses a model without a price, so this comes first.
+Pick from the names in [`prices.py`](../services/ai-gateway/service/prices.py):
+
+| Whose model | Written as | Example |
+|---|---|---|
+| Anthropic's | its own name | `claude-haiku-5-5` |
+| OpenAI's, at OpenAI | `openai/<model>` | `openai/gpt-6-luna` |
+| OpenAI's, in Microsoft Foundry | `foundry/<deployment>` | `foundry/gpt-5.4-mini` |
+
+Google's come later.
+
+1. If the model is not in that list, add its price from the lab's pricing page, merge it and run
+   `make deploy WHAT=services/ai-gateway`. The gateway refuses a model without a price, so this comes first. One
+   in Foundry must also be in `models` in [`foundry/`](../foundry/README.md). Before the first Foundry model is
+   chosen, run `make deploy WHAT=foundry` once: it records the account's ID for the gateway.
 2. Try it on one feature: a line in `by_feature`, in a pull request. Say why, with the test scores once there are any.
-3. `make deploy WHAT=ai-gateway`, then use that feature on a phone.
+3. `make deploy WHAT=ai-gateway`, then use that feature on a phone. After the first Foundry model, wait a few
+   minutes: Azure needs them to pass a new permission on.
 4. To go back, undo the line and run the same command.
 
 ## Adding a service

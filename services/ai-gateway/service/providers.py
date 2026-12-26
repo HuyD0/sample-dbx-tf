@@ -113,6 +113,17 @@ def _rich_answer(text: str) -> tuple[bool, bool]:
 ANTHROPIC_HOSTS = frozenset({"api.anthropic.com"})
 OPENAI_TOKEN_HOSTS = frozenset({"auth.openai.com"})
 OPENAI_API_HOSTS = frozenset({"api.openai.com"})
+# One name for each Foundry account.
+_FOUNDRY_HOST = re.compile(r"[a-z0-9][a-z0-9-]{0,62}\.openai\.azure\.com")
+FOUNDRY_TEST_HOSTS: frozenset[str] = frozenset()  # only the offline tests add to it
+# What the Azure token must be for (Microsoft Learn: scope https://ai.azure.com/.default).
+FOUNDRY_RESOURCE = "https://ai.azure.com"
+
+
+def split_model(model: str) -> tuple[str, str]:
+    """(lab, the lab's own name for the model). Only Claude has no lab in front."""
+    lab, slash, name = model.partition("/")
+    return (lab, name) if slash else ("anthropic", model)
 
 
 class ConfigError(Exception):
@@ -301,6 +312,27 @@ class OpenAIConfig:
             base_url=base_url,
             max_tokens=_max_tokens(env),
         )
+
+
+@dataclass(frozen=True)
+class FoundryConfig:
+    base_url: str
+
+    @classmethod
+    def from_env(cls, env: Mapping[str, str]) -> FoundryConfig:
+        _require(env, ["FOUNDRY_ENDPOINT"])
+        try:
+            host = urlsplit(env["FOUNDRY_ENDPOINT"]).hostname or ""
+        except ValueError:
+            host = ""
+        known = _FOUNDRY_HOST.fullmatch(host) is not None or host in FOUNDRY_TEST_HOSTS
+        invalid: list[str] = []
+        endpoint = _checked_url(
+            env, "FOUNDRY_ENDPOINT", "", frozenset({host} if known else ()), invalid
+        )
+        if invalid:
+            raise ConfigError([], invalid)
+        return cls(base_url=f"{endpoint}/openai/v1")
 
 
 # ---------------------------------------------------------------- helpers

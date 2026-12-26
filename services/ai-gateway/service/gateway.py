@@ -3,7 +3,7 @@
     POST /attest/challenge   a one-time challenge
     POST /attest/register    a new install proves itself, once
     POST /session            a signature in, a 15-minute token out
-    POST /ai-gateway/anthropic/v1/messages   a Claude call
+    POST /ai-gateway/anthropic/v1/messages   a model call
     GET  /status             this install's spending and limits
 
 Every error is in Anthropic's envelope, because the apps call through
@@ -31,7 +31,7 @@ from fastapi import APIRouter, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.requests import ClientDisconnect
 
-from . import attest, identity, messages, prices, providers, signin
+from . import attest, identity, messages, prices, providers, responses, signin
 from .ledger import CapReached, Ledger, Reservation, Unsure
 from .settings import Settings
 from .storage import Store, StoreError, TableStore
@@ -60,6 +60,9 @@ SIGN_IN_BYTES = 65_536
 
 # "ClaudeForFoundationModels/0.2.3 (<bundle ID>/<app version>; Swift/6.3; iOS/27.0)"
 _APP_VERSION = re.compile(r"\((?!Swift/)[^/;()\s]+/([0-9]+(?:\.[0-9]+){0,3});")
+
+# What a lab may add to the name of the model we asked for.
+_DATE = r"(-\d{8}|-\d{4}-\d{2}-\d{2})?"
 
 log = logging.getLogger("gateway")
 if not log.handlers:
@@ -155,7 +158,10 @@ class Gateway:
             except Exception as exc:  # noqa: BLE001
                 _log("warm_failed", error=type(exc).__name__)
 
-        await asyncio.gather(quiet(self.tokens.storage()), quiet(self.tokens.anthropic()))
+        await asyncio.gather(
+            quiet(self.tokens.storage()),
+            *(quiet(getattr(self.tokens, lab)()) for lab in sorted(self.settings.labs)),
+        )
 
     def stop(self) -> None:
         """The platform is about to stop this container."""
@@ -228,7 +234,9 @@ class Gateway:
                     reason="model_not_allowed",
                 )
             model = self.settings.models[checked.logical]
-            body, prompt_tokens = checked.ready(model)
+            lab, _ = providers.split_model(model)
+            ready = checked.ready(model) if lab == "anthropic" else responses.ready(checked, model)
+            body, prompt_tokens = ready
         except messages.BadRequest as exc:
             # Our own fixed words, never the caller's (messages.py).
             raise Problem(400, "invalid_request_error", str(exc), reason=str(exc)) from None
@@ -241,6 +249,7 @@ class Gateway:
             "install": caller.install[:12],
             "feature": feature if feature in FEATURES else "unknown",
             "logical_model": checked.logical,
+            "provider": lab,
             "model": model,
             "reserved_micros": amount,
             "app_version": _app_version(request.headers.get("user-agent", "")),
@@ -248,7 +257,7 @@ class Gateway:
 
         try:
             held = await self.ledger.reserve(
-                request_id, caller.app, caller.install, "anthropic", amount
+                request_id, caller.app, caller.install, lab, amount
             )
         except CapReached as exc:
             _log("cap_reached", which=exc.which, **record)
@@ -263,8 +272,7 @@ class Gateway:
         call: messages.Call | None = None
         try:
             async with self._until(deadline):
-                config, token = await self.tokens.anthropic()
-                call = messages.Call(self.client, config, token, body)
+                call = await self._call(lab, body)
                 await call.start()
         except BaseException as exc:
             # Nothing was billed when we never got as far as calling, or when
@@ -276,7 +284,7 @@ class Gateway:
                 await call.close()
             if not isinstance(exc, Exception):
                 raise  # the request was cancelled
-            problem = self._refusal(exc)
+            problem = self._refusal(exc, lab)
             record |= {
                 "outcome": _reason(exc),
                 "status": problem.status,
@@ -310,6 +318,16 @@ class Gateway:
             media_type="text/event-stream",
             headers={"Cache-Control": "no-store", "X-Request-Id": request_id},
         )
+
+    async def _call(self, lab: str, body: bytes) -> messages.Call:
+        """Sign in at the lab and get the call ready. Nothing is sent to a model yet."""
+        if lab == "anthropic":
+            claude, token = await self.tokens.anthropic()
+            return messages.claude(self.client, claude, token, body)
+        config, token = await (
+            self.tokens.openai() if lab == "openai" else self.tokens.foundry()
+        )
+        return responses.Call(self.client, config, token, body, lab)
 
     async def _relay(
         self,
@@ -396,15 +414,15 @@ class Gateway:
         except Exception as exc:  # noqa: BLE001 - a trace never matters to a call
             _log("trace_failed", request_id=record["request_id"], error=type(exc).__name__)
 
-    def _refusal(self, exc: Exception) -> Problem:
+    def _refusal(self, exc: Exception, lab: str) -> Problem:
         if isinstance(exc, TimeoutError):
             return _unavailable("the model did not answer in time", 504)
         if not isinstance(exc, messages.Refused):
             return _unavailable("the gateway could not sign in to the model provider")
         if exc.status == 401:
-            self.tokens.forget_anthropic()
+            self.tokens.forget(lab)
         busy = exc.status in (429, 529) or exc.kind in ("overloaded_error", "rate_limit_error")
-        if exc.kind == "enforced_spend_limit_reached":
+        if exc.kind in ("enforced_spend_limit_reached", "billing_error"):
             busy = False
         if busy:
             retry = exc.retry_after or ""
@@ -450,7 +468,7 @@ def _facts(reply: messages.Reply, model: str) -> dict[str, Any]:
     return {
         "lab_request_id": reply.lab_request_id,
         # The lab may add a date to the name we asked for.
-        "model": model if re.fullmatch(re.escape(model) + r"(-\d{8})?", reply.model or model) else "other",
+        "model": model if re.fullmatch(re.escape(model) + _DATE, reply.model or model) else "other",
         "stop_reason": reply.stop_reason,
         "input_tokens": tokens.prompt,
         "cache_read_tokens": tokens.cache_read,
@@ -538,7 +556,7 @@ def _get(app: Any) -> Gateway | None:
             return None
         client = httpx.AsyncClient(
             transport=app.state.transport,
-            # Read: the longest silence inside a reply. The lab sends pings.
+            # Read: the longest silence inside a reply. Anthropic sends pings.
             timeout=httpx.Timeout(60.0, connect=10.0),
             follow_redirects=False,
             trust_env=False,

@@ -91,7 +91,7 @@ up() {
 built_on() {
   case "$1" in
     azure)      echo "databricks databricks-gateway ai-gateway" ;;
-    foundry)    echo "databricks databricks-gateway" ;;
+    foundry)    echo "databricks databricks-gateway ai-gateway" ;;
     databricks) echo "databricks-gateway ai-gateway" ;;
     ai-gateway-foundation) echo "ai-gateway" ;;
   esac

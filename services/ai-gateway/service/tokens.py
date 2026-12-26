@@ -69,6 +69,21 @@ class Tokens:
 
         return config, (await self._cached("anthropic", fetch))[0]
 
-    def forget_anthropic(self) -> None:
+    async def openai(self) -> tuple[providers.OpenAIConfig, str]:
+        config = providers.OpenAIConfig.from_env(os.environ)
+
+        async def fetch() -> tuple[str, int]:
+            token, _ = await self.azure(config.audience)
+            got = await providers.exchange_openai(self._client, config, token)
+            return got.access_token, int(self._now()) + (got.expires_in or 0)
+
+        return config, (await self._cached("openai", fetch))[0]
+
+    async def foundry(self) -> tuple[providers.FoundryConfig, str]:
+        """Foundry takes the Azure token itself, so nothing is exchanged."""
+        config = providers.FoundryConfig.from_env(os.environ)
+        return config, (await self.azure(providers.FOUNDRY_RESOURCE))[0]
+
+    def forget(self, lab: str) -> None:
         """After the lab refused a token: the next call fetches a new one."""
-        self._held.pop("anthropic", None)
+        self._held.pop(f"azure:{providers.FOUNDRY_RESOURCE}" if lab == "foundry" else lab, None)
